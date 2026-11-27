@@ -1,0 +1,2108 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="愛車管家" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>愛車管家 — 油耗・保養・稅費日曆</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      padding-bottom: 84px;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(226, 232, 240, 0.9);
+    }
+    .gauge-ring {
+      transition: stroke-dashoffset 0.6s ease;
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+    .tab-active {
+      color: #2563eb;
+      font-weight: 700;
+    }
+    .modal-backdrop {
+      background: rgba(15, 23, 42, 0.6);
+      backdrop-filter: blur(3px);
+    }
+    /* Hide scrollbar cleanly for pill bars */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-slate-900 text-white shadow-md">
+    <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="car-front" class="w-5 h-5 text-white" id="headerVehicleIcon"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <select id="vehicleSelect" aria-label="切換車輛" class="bg-slate-800 text-white font-bold text-base rounded-lg px-2.5 py-1 border border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
+            </select>
+            <span id="cloudStatusBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap">本機預載</span>
+          </div>
+          <p id="headerSubTitle" class="text-xs text-slate-400 truncate mt-0.5"></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnQuickSync" type="button" title="同步 Google Sheets 與日曆" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+        </button>
+        <button id="btnOpenSettings" type="button" title="系統與雲端設定" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-4xl mx-auto px-3.5 sm:px-5 pt-4 space-y-4">
+    <!-- View 1: Dashboard -->
+    <section id="view-dashboard" class="space-y-4"></section>
+
+    <!-- View 2: Records -->
+    <section id="view-records" class="hidden space-y-4"></section>
+
+    <!-- View 3: Fixed Bills & Reminders -->
+    <section id="view-bills" class="hidden space-y-4"></section>
+
+    <!-- View 4: Analytics -->
+    <section id="view-analytics" class="hidden space-y-4"></section>
+  </main>
+
+  <!-- Floating Add Button -->
+  <button id="btnFab" type="button" aria-label="新增紀錄或掃描" class="fixed right-4 bottom-20 z-30 w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/30 flex items-center justify-center transition">
+    <i data-lucide="plus" class="w-7 h-7"></i>
+  </button>
+
+  <!-- Bottom Navigation -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 shadow-sm">
+    <div class="max-w-4xl mx-auto grid grid-cols-4 h-16">
+      <button type="button" data-tab="dashboard" class="nav-btn flex flex-col items-center justify-center gap-1 text-xs text-slate-500 tab-active">
+        <i data-lucide="gauge" class="w-5 h-5"></i>
+        <span>儀表板</span>
+      </button>
+      <button type="button" data-tab="records" class="nav-btn flex flex-col items-center justify-center gap-1 text-xs text-slate-500">
+        <i data-lucide="list-ordered" class="w-5 h-5"></i>
+        <span>紀錄</span>
+      </button>
+      <button type="button" data-tab="bills" class="nav-btn flex flex-col items-center justify-center gap-1 text-xs text-slate-500">
+        <i data-lucide="calendar-check-2" class="w-5 h-5"></i>
+        <span>稅費・日曆</span>
+      </button>
+      <button type="button" data-tab="analytics" class="nav-btn flex flex-col items-center justify-center gap-1 text-xs text-slate-500">
+        <i data-lucide="pie-chart" class="w-5 h-5"></i>
+        <span>費用統計</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Modal Container -->
+  <div id="modalOverlay" class="fixed inset-0 z-50 hidden modal-backdrop flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="modalBox" class="bg-white w-full sm:max-w-lg sm:rounded-2xl rounded-t-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h3 id="modalTitle" class="font-bold text-slate-900 text-base"></h3>
+        <button id="btnCloseModal" type="button" class="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="modalBody" class="p-5 overflow-y-auto space-y-4 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium shadow-xl max-w-[90vw] text-center"></div>
+
+  <script>
+    // =========================================================================
+    // INITIAL REAL DATA (56 Fuel + 7 Maintenance + Taxes/Insurance/Parking/Dahei)
+    // =========================================================================
+    const INITIAL_DATA = {"vehicles":[{"id":"demo_car","name":"尚未連線雲端","type":"car","mode":"full","brand":"請點右上角齒輪設定 GAS 網址與 PIN","model":"","plate":"","purchaseDate":"","licenseDate":"","warrantyEnd":"","nextInspectDate":"","odometer":0,"pdfPassword":"","insuranceCompany":""}],"fuelRecords":[],"maintenanceRecords":[],"consumables":[],"parkingPlans":[],"fixedExpenses":[]};
+
+    const STORAGE_KEY = 'car_care_app_data_v1';
+    const CONFIG_KEY = 'car_care_app_config_v1';
+
+    let state = loadState();
+    let config = loadConfig();
+    let currentVehicleId = state.vehicles[0].id;
+    let currentTab = 'dashboard';
+    let currentRecordFilter = 'all';
+    let expandedMaintIds = new Set();
+    let chartInstances = {};
+    let activeQrScanner = null;
+    let qrLeftPart = null;
+
+    if (typeof pdfjsLib !== 'undefined') {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.vehicles) && parsed.vehicles.length > 0) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(INITIAL_DATA));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function loadConfig() {
+      try {
+        const raw = localStorage.getItem(CONFIG_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { gasUrl: '', pin: '', geminiKey: '' };
+    }
+
+    function saveConfig() {
+      try {
+        localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+      } catch (e) {}
+    }
+
+    function showToast(msg, duration = 2600) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+    }
+
+    function fmtNum(n) {
+      const num = Number(n || 0);
+      return Number.isFinite(num) ? num.toLocaleString('zh-TW') : '0';
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
+    function getVehicle() {
+      return state.vehicles.find(v => v.id === currentVehicleId) || state.vehicles[0];
+    }
+
+    function todayISO() {
+      const d = new Date();
+      const tzOffset = d.getTimezoneOffset() * 60000;
+      return new Date(d.getTime() - tzOffset).toISOString().slice(0, 10);
+    }
+
+    function daysUntil(dateStr) {
+      if (!dateStr) return null;
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+      const target = new Date(dateStr + 'T00:00:00');
+      if (isNaN(target.getTime())) return null;
+      return Math.round((target - now) / 86400000);
+    }
+
+    function addMonthsISO(dateStr, months) {
+      if (!dateStr || !months) return null;
+      const d = new Date(dateStr + 'T00:00:00');
+      if (isNaN(d.getTime())) return null;
+      d.setMonth(d.getMonth() + Number(months));
+      return d.toISOString().slice(0, 10);
+    }
+
+    function getFuelStats(vehicleId) {
+      const list = state.fuelRecords
+        .filter(r => r.vehicleId === vehicleId)
+        .sort((a, b) => (b.odometer - a.odometer) || b.date.localeCompare(a.date));
+      const totalAmount = list.reduce((s, r) => s + Number(r.amount || 0), 0);
+      const totalLiters = list.reduce((s, r) => s + Number(r.liters || 0), 0);
+      let avgKmL = 0;
+      if (list.length >= 2) {
+        const dist = list[0].odometer - list[list.length - 1].odometer;
+        const usedLiters = list.slice(0, list.length - 1).reduce((s, r) => s + Number(r.liters || 0), 0);
+        if (dist > 0 && usedLiters > 0) avgKmL = dist / usedLiters;
+      }
+      // Per-tank metrics
+      const enriched = list.map((r, idx) => {
+        const prev = list[idx + 1];
+        let tankKmL = null;
+        let costPerKm = null;
+        if (prev && r.odometer > prev.odometer && r.liters > 0) {
+          const dist = r.odometer - prev.odometer;
+          tankKmL = dist / r.liters;
+          costPerKm = r.amount > 0 ? r.amount / dist : 0;
+        }
+        return { ...r, tankKmL, costPerKm };
+      });
+      return { list: enriched, totalAmount, totalLiters, avgKmL };
+    }
+
+    // =========================================================================
+    // CLOUD SYNC WITH GOOGLE APPS SCRIPT (CORS-SAFE text/plain POST)
+    // =========================================================================
+    async function gasCall(action, payload = {}) {
+      if (!config.gasUrl) {
+        showToast('尚未設定 GAS 雲端網址，目前為本機儲存模式');
+        return null;
+      }
+      try {
+        const res = await fetch(config.gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action, pin: config.pin, payload })
+        });
+        const json = await res.json();
+        if (!json.ok) {
+          showToast('雲端錯誤：' + (json.error || '驗證失敗'));
+          return null;
+        }
+        return json;
+      } catch (err) {
+        showToast('無法連線至雲端（請確認網路與 GAS 網址）');
+        return null;
+      }
+    }
+
+    async function syncFromCloud() {
+      if (!config.gasUrl) {
+        openSettingsModal();
+        return;
+      }
+      showToast('正在與 Google Sheets 同步...');
+      const res = await gasCall('getAll');
+      if (res && res.data && Array.isArray(res.data.vehicles) && res.data.vehicles.length > 0) {
+        state = res.data;
+        saveState();
+        updateCloudBadge(true);
+        renderAll();
+    if (!config.gasUrl) {
+      openSettingsModal();
+      showToast('歡迎使用！請先貼上 GAS 網址與 PIN 碼連線載入資料', 4000);
+    }
+        showToast('已從 Google Sheets 完成同步');
+      }
+    }
+
+    async function pushToCloud(silent = false) {
+      if (!config.gasUrl) return;
+      const res = await gasCall('saveAll', state);
+      if (res && !silent) {
+        updateCloudBadge(true);
+        showToast('已同步儲存至 Google Sheets');
+      }
+    }
+
+    async function triggerCalendarSync() {
+      if (!config.gasUrl) {
+        showToast('請先在右上角「設定」填入 GAS 網址，即可同步至 Google 日曆');
+        return;
+      }
+      showToast('正在同步至 Google 日曆「🚗 愛車提醒」...');
+      const res = await gasCall('syncCalendar', { fixedExpenses: state.fixedExpenses, vehicles: state.vehicles });
+      if (res) {
+        if (res.updatedFixedExpenses) {
+          state.fixedExpenses = res.updatedFixedExpenses;
+          saveState();
+          renderAll();
+        }
+        showToast(`日曆同步完成（更新 ${res.syncedCount || 0} 筆提醒）`);
+      }
+    }
+
+    function updateCloudBadge(connected) {
+      const badge = document.getElementById('cloudStatusBadge');
+      if (connected || config.gasUrl) {
+        badge.textContent = '雲端已連動';
+        badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 whitespace-nowrap';
+      } else {
+        badge.textContent = '本機預載';
+        badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap';
+      }
+    }
+
+    // =========================================================================
+    // RENDER HEADER & NAVIGATION
+    // =========================================================================
+    function renderHeader() {
+      const sel = document.getElementById('vehicleSelect');
+      sel.innerHTML = state.vehicles.map(v =>
+        `<option value="${v.id}" ${v.id === currentVehicleId ? 'selected' : ''}>${v.type === 'car' ? '🚗' : '🛵'} ${escapeHtml(v.name)}</option>`
+      ).join('');
+      const v = getVehicle();
+      document.getElementById('headerSubTitle').textContent =
+        v.type === 'car'
+          ? `${v.brand} ${v.model}${v.plate ? ' · ' + v.plate : ''}`
+          : `${v.model} · 極簡例行提醒模式`;
+      const iconEl = document.getElementById('headerVehicleIcon');
+      iconEl.setAttribute('data-lucide', v.type === 'car' ? 'car-front' : 'bike');
+      updateCloudBadge(false);
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      ['dashboard', 'records', 'bills', 'analytics'].forEach(t => {
+        document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
+      });
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.toggle('tab-active', btn.dataset.tab === tab);
+      });
+      renderCurrentTab();
+    }
+
+    function renderAll() {
+      renderHeader();
+      renderCurrentTab();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function renderCurrentTab() {
+      if (currentTab === 'dashboard') renderDashboard();
+      else if (currentTab === 'records') renderRecords();
+      else if (currentTab === 'bills') renderBills();
+      else if (currentTab === 'analytics') renderAnalytics();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    // =========================================================================
+    // VIEW 1: DASHBOARD
+    // =========================================================================
+    function renderDashboard() {
+      const v = getVehicle();
+      const el = document.getElementById('view-dashboard');
+      const vBills = state.fixedExpenses
+        .filter(b => b.vehicleId === v.id)
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+      const nextUnpaid = (cat) => vBills.find(b => b.category === cat && !b.paid);
+
+      // Motorcycle Minimalist Routine Mode
+      if (v.mode === 'routine') {
+        const nextInsp = nextUnpaid('驗車提醒');
+        const nextFuelTax = nextUnpaid('燃料稅');
+        const inspDays = nextInsp ? daysUntil(nextInsp.dueDate) : null;
+        const taxDays = nextFuelTax ? daysUntil(nextFuelTax.dueDate) : null;
+
+        el.innerHTML = `
+          <div class="rounded-2xl bg-gradient-to-br from-slate-800 to-slate-900 text-white p-5 shadow-md">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <span class="text-xs font-semibold uppercase tracking-wider text-amber-400">極簡例行提醒模式</span>
+                <h2 class="text-2xl font-extrabold mt-1">🛵 ${escapeHtml(v.name)} (125cc)</h2>
+                <p class="text-xs text-slate-300 mt-1">牽車日期：${v.purchaseDate} · 免牌照稅</p>
+              </div>
+              <button type="button" onclick="triggerCalendarSync()" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold flex items-center gap-1.5 shrink-0">
+                <i data-lucide="calendar-plus" class="w-4 h-4"></i> 同步日曆
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
+              <div class="rounded-xl bg-white/10 border border-white/10 p-4">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs text-slate-300">每年排氣定檢 (9/1～11/30)</span>
+                  <span class="text-xs px-2 py-0.5 rounded-full ${inspDays !== null && inspDays <= 14 ? 'bg-rose-500/30 text-rose-200' : 'bg-emerald-500/20 text-emerald-200'}">
+                    ${inspDays !== null ? (inspDays >= 0 ? '剩 ' + inspDays + ' 天' : '已逾期 ' + Math.abs(inspDays) + ' 天') : '已完成'}
+                  </span>
+                </div>
+                <div class="text-xl font-bold mt-1.5">${nextInsp ? nextInsp.dueDate : '本年度已完成'}</div>
+                <p class="text-xs text-slate-300 mt-1">免費排氣檢驗，逾期將罰 $500</p>
+              </div>
+              <div class="rounded-xl bg-white/10 border border-white/10 p-4">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs text-slate-300">每年燃料使用費 (7/1～7/31)</span>
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-200">
+                    ${taxDays !== null ? '剩 ' + taxDays + ' 天' : '已完成'}
+                  </span>
+                </div>
+                <div class="text-xl font-bold mt-1.5">NT$450 <span class="text-sm font-normal text-slate-300">/ 年</span></div>
+                <p class="text-xs text-slate-300 mt-1">下次截止：${nextFuelTax ? nextFuelTax.dueDate : '—'}</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-card rounded-2xl p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-slate-900">機車例行事項清單</h3>
+              <button type="button" onclick="switchTab('bills')" class="text-xs font-semibold text-blue-600 hover:underline">管理全部提醒 →</button>
+            </div>
+            <div class="space-y-2.5">
+              ${vBills.map(b => renderBillRowCompact(b)).join('')}
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // Full Car Dashboard
+      const fuelStats = getFuelStats(v.id);
+      const avgKmL = fuelStats.avgKmL;
+      const pctGauge = Math.min(100, Math.max(0, (avgKmL / 18) * 100));
+      const circum = 2 * Math.PI * 44;
+      const dashOffset = circum - (pctGauge / 100) * circum;
+
+      const cards = [
+        { label: '牌照稅', cat: '牌照稅', icon: 'landmark', color: 'indigo' },
+        { label: '燃料稅', cat: '燃料稅', icon: 'flame', color: 'amber' },
+        { label: '保險', cat: '保險費', icon: 'shield-check', color: 'emerald' },
+        { label: '停車費', cat: '停車費', icon: 'parking-circle', color: 'sky' },
+        { label: '下次保養', cat: '保養提醒', icon: 'wrench', color: 'violet' },
+        { label: '定期驗車', cat: '驗車提醒', icon: 'clipboard-check', color: 'slate' }
+      ].map(c => {
+        const item = nextUnpaid(c.cat);
+        const d = item ? daysUntil(item.dueDate) : null;
+        return { ...c, item, days: d };
+      });
+
+      // Monthly Fixed Expense Forecast (for next 12 months across ALL vehicles so 7月 is crystal clear)
+      const monthlyTotals = Array(12).fill(0);
+      const monthlyLabels = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+      // Use latest/upcoming year per category
+      const activePlan = state.parkingPlans.find(p => p.vehicleId === v.id && p.active);
+      monthlyTotals[3] += 7120; // 4月 牌照稅
+      monthlyTotals[6] += 4800 + 450; // 7月 汽車燃料稅 + 機車燃料稅
+      if (activePlan) {
+        if (activePlan.cycle === 'yearly') {
+          monthlyTotals[(activePlan.dueMonth || 7) - 1] += Number(activePlan.yearlyRate || 44000);
+        } else {
+          for (let m = 0; m < 12; m++) monthlyTotals[m] += Number(activePlan.monthlyRate || 4000);
+        }
+      }
+      // Include latest entered insurance amount if user filled it
+      const latestIns = state.fixedExpenses
+        .filter(b => b.vehicleId === v.id && b.category === '保險費' && Number(b.amount) > 0)
+        .sort((a, b) => b.year - a.year)[0];
+      if (latestIns) monthlyTotals[6] += Number(latestIns.amount);
+
+      const maxMonth = Math.max(...monthlyTotals, 1);
+
+      // Consumables
+      const consList = state.consumables.filter(c => c.vehicleId === v.id);
+
+      el.innerHTML = `
+        <!-- Hero Fuel & Odometer Card -->
+        <div class="rounded-2xl bg-gradient-to-br from-blue-600 via-blue-700 to-slate-900 text-white p-5 shadow-md">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <div class="relative w-24 h-24 shrink-0">
+                <svg class="w-24 h-24" viewBox="0 0 100 100">
+                  <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="8" />
+                  <circle cx="50" cy="50" r="44" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round"
+                    stroke-dasharray="${circum.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}" class="gauge-ring" />
+                </svg>
+                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                  <span class="text-xl font-extrabold leading-none">${avgKmL.toFixed(2)}</span>
+                  <span class="text-[10px] text-blue-100 mt-1">公里/公升</span>
+                </div>
+              </div>
+              <div>
+                <div class="text-xs text-blue-100 flex items-center gap-1.5">
+                  <span>目前總里程</span>
+                  <button type="button" onclick="openEditOdometerModal()" class="inline-flex items-center gap-0.5 text-sky-300 hover:text-white underline text-[11px]">
+                    <i data-lucide="pencil" class="w-3 h-3"></i>修改
+                  </button>
+                </div>
+                <div class="text-3xl font-extrabold tracking-tight mt-0.5">${fmtNum(v.odometer)} <span class="text-sm font-medium text-blue-200">公里</span></div>
+                <div class="text-xs text-blue-200 mt-1.5">
+                  累計 ${fuelStats.list.length} 桶油 · NT$${fmtNum(fuelStats.totalAmount)} · ${fuelStats.totalLiters.toFixed(1)} L
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6 Countdown Mini Cards -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-4">
+            ${cards.map(c => {
+              const urgent = c.days !== null && c.days <= 30;
+              return `
+                <button type="button" onclick="switchTab('bills')" class="text-left rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 px-3 py-2.5 transition">
+                  <div class="flex items-center justify-between text-[11px] text-blue-100">
+                    <span>${c.label}</span>
+                    <i data-lucide="${c.icon}" class="w-3.5 h-3.5 opacity-80"></i>
+                  </div>
+                  <div class="font-bold text-base mt-1 ${urgent ? 'text-amber-300' : 'text-white'}">
+                    ${c.days !== null ? (c.days >= 0 ? c.days + ' 天' : '逾期 ' + Math.abs(c.days) + ' 天') : '—'}
+                  </div>
+                  <div class="text-[10px] text-blue-200 truncate">
+                    ${c.item ? c.item.dueDate + (c.item.amount > 0 ? ' · $' + fmtNum(c.item.amount) : '') : '尚無未繳項'}
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- Annual Cashflow / Big Payment Months Alert -->
+        <div class="glass-card rounded-2xl p-4 shadow-sm">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm">年度固定支出月份分布</h3>
+              <p class="text-xs text-slate-500">4 月牌照稅 $7,120；7 月為大繳費月（燃料稅＋停車費${latestIns ? '＋保險' : '＋保險待填'}）</p>
+            </div>
+            <button type="button" onclick="switchTab('bills')" class="text-xs font-semibold text-blue-600 hover:underline shrink-0">查看明細</button>
+          </div>
+          <div class="grid grid-cols-12 gap-1.5 items-end h-24 pt-2">
+            ${monthlyTotals.map((val, idx) => {
+              const hPct = val > 0 ? Math.max(12, Math.round((val / maxMonth) * 100)) : 4;
+              const isPeak = idx === 6 || idx === 3;
+              return `
+                <div class="flex flex-col items-center justify-end h-full">
+                  <div title="${monthlyLabels[idx]}：NT$${fmtNum(val)}" class="w-full rounded-t-md transition-all ${val > 0 ? (isPeak ? 'bg-amber-500' : 'bg-blue-500') : 'bg-slate-200'}" style="height:${hPct}%"></div>
+                  <span class="text-[10px] text-slate-500 mt-1">${idx + 1}月</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- Consumables Progress Bars -->
+        <div class="glass-card rounded-2xl p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-slate-900 text-sm">耗材與保養週期（里程／時間雙重追蹤）</h3>
+            <button type="button" onclick="openConsumableModal()" class="text-xs font-semibold text-blue-600 hover:underline">+ 新增耗材</button>
+          </div>
+          <div class="space-y-3">
+            ${consList.map(c => {
+              let pctKm = null, remKmText = '';
+              if (c.intervalKm > 0) {
+                const usedKm = Math.max(0, v.odometer - c.lastKm);
+                const remKm = c.intervalKm - usedKm;
+                pctKm = Math.min(100, Math.max(0, (usedKm / c.intervalKm) * 100));
+                remKmText = remKm >= 0 ? `剩餘 ${fmtNum(remKm)} 公里` : `已超過 ${fmtNum(Math.abs(remKm))} 公里`;
+              }
+              let pctTime = null, remTimeText = '';
+              if (c.intervalMonths > 0) {
+                const nextD = addMonthsISO(c.lastDate, c.intervalMonths);
+                const remDays = daysUntil(nextD);
+                const totalDays = c.intervalMonths * 30;
+                const usedDays = Math.max(0, totalDays - (remDays ?? 0));
+                pctTime = Math.min(100, Math.max(0, (usedDays / totalDays) * 100));
+                if (remDays !== null) {
+                  remTimeText = remDays >= 0
+                    ? (remDays >= 45 ? `剩餘約 ${Math.round(remDays / 30)} 個月` : `剩餘 ${remDays} 天`)
+                    : `已逾期 ${Math.abs(remDays)} 天`;
+                }
+              }
+              const worstPct = Math.max(pctKm ?? 0, pctTime ?? 0);
+              const barColor = worstPct >= 85 ? 'bg-rose-500' : worstPct >= 65 ? 'bg-amber-500' : 'bg-blue-500';
+              const subLabel = [remKmText, remTimeText].filter(Boolean).join(' · ');
+              const ruleLabel = [c.intervalKm > 0 ? fmtNum(c.intervalKm) + '公里' : '', c.intervalMonths > 0 ? c.intervalMonths + '個月' : ''].filter(Boolean).join(' / ');
+              return `
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div class="flex items-center justify-between text-xs mb-1.5">
+                    <span class="font-bold text-slate-800">${escapeHtml(c.name)}</span>
+                    <span class="text-slate-500">週期 ${ruleLabel}</span>
+                  </div>
+                  <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div class="h-full ${barColor} rounded-full transition-all" style="width:${worstPct.toFixed(0)}%"></div>
+                  </div>
+                  <div class="flex items-center justify-between text-[11px] mt-1.5">
+                    <span class="${worstPct >= 85 ? 'text-rose-600 font-semibold' : 'text-slate-600'}">${subLabel || '追蹤中'}</span>
+                    <span class="text-slate-400">上次 ${c.lastDate} (${fmtNum(c.lastKm)}km)</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderBillRowCompact(b) {
+      const d = daysUntil(b.dueDate);
+      return `
+        <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-xs px-2 py-0.5 rounded-md font-semibold ${b.paid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${escapeHtml(b.category)}</span>
+              <span class="font-semibold text-slate-900 text-sm truncate">${escapeHtml(b.title)}</span>
+            </div>
+            <div class="text-xs text-slate-500 mt-1">
+              截止：${b.dueDate}${b.amount > 0 ? ' · NT$' + fmtNum(b.amount) : ''}${b.paid && b.paidDate ? ' · 已於 ' + b.paidDate + ' 完成' : (d !== null && !b.paid ? ' · 剩 ' + d + ' 天' : '')}
+            </div>
+          </div>
+          <button type="button" onclick="toggleBillPaid('${b.id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 ${b.paid ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'}">
+            ${b.paid ? '✓ 已完成' : '標記完成'}
+          </button>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // VIEW 2: RECORDS (FUEL + MAINTENANCE + FIXED)
+    // =========================================================================
+    function renderRecords() {
+      const v = getVehicle();
+      const el = document.getElementById('view-records');
+      const fuelStats = getFuelStats(v.id);
+      const maintList = state.maintenanceRecords
+        .filter(m => m.vehicleId === v.id)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      const paidBills = state.fixedExpenses
+        .filter(b => b.vehicleId === v.id && b.paid && Number(b.amount) > 0)
+        .sort((a, b) => (b.paidDate || b.dueDate).localeCompare(a.paidDate || a.dueDate));
+
+      const allItems = [
+        ...fuelStats.list.map(r => ({ kind: 'fuel', sortDate: r.date, data: r })),
+        ...maintList.map(r => ({ kind: 'maint', sortDate: r.date, data: r })),
+        ...paidBills.map(r => ({ kind: 'bill', sortDate: r.paidDate || r.dueDate, data: r }))
+      ].sort((a, b) => b.sortDate.localeCompare(a.sortDate));
+
+      const filtered = allItems.filter(it => currentRecordFilter === 'all' || it.kind === currentRecordFilter);
+
+      const pills = [
+        { id: 'all', label: `全部 (${allItems.length})` },
+        { id: 'fuel', label: `⛽ 加油 (${fuelStats.list.length})` },
+        { id: 'maint', label: `🔧 保養/維修 (${maintList.length})` },
+        { id: 'bill', label: `💰 稅費/停車/保險 (${paidBills.length})` }
+      ];
+
+      el.innerHTML = `
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          ${pills.map(p => `
+            <button type="button" onclick="setRecordFilter('${p.id}')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${currentRecordFilter === p.id ? 'bg-slate-900 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}">
+              ${p.label}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="space-y-3">
+          ${filtered.length === 0 ? `
+            <div class="glass-card rounded-2xl p-8 text-center text-slate-500 text-sm">
+              目前沒有符合條件的紀錄，點右下角「＋」即可掃描發票或匯入保養單 PDF。
+            </div>
+          ` : filtered.map(item => {
+            if (item.kind === 'fuel') {
+              const r = item.data;
+              return `
+                <div class="glass-card rounded-2xl p-4 shadow-sm">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                      <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="fuel" class="w-4 h-4"></i>
+                      </div>
+                      <div>
+                        <div class="font-bold text-slate-900 text-sm">${r.liters} 公升 · ${escapeHtml(r.fuelType)}</div>
+                        <div class="text-xs text-slate-500">${r.date} · 里程 ${fmtNum(r.odometer)} km${r.invoice ? ' · 發票 ' + escapeHtml(r.invoice) : ''}</div>
+                      </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="font-extrabold text-slate-900 text-base">NT$${fmtNum(r.amount)}</div>
+                      <div class="text-[11px] text-slate-500">${r.unitPrice}/公升</div>
+                    </div>
+                  </div>
+                  <div class="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                    <span>單桶油耗：${r.tankKmL ? '<strong class="text-blue-600">' + r.tankKmL.toFixed(2) + ' km/L</strong>' : '—'}${r.costPerKm ? ' · $' + r.costPerKm.toFixed(2) + '/km' : ''}</span>
+                    <button type="button" onclick="deleteFuel('${r.id}')" class="text-slate-400 hover:text-rose-600 text-[11px]">刪除</button>
+                  </div>
+                </div>
+              `;
+            }
+            if (item.kind === 'maint') {
+              const m = item.data;
+              const isOpen = expandedMaintIds.has(m.id);
+              // Group items by group name
+              const groups = {};
+              (m.items || []).forEach(it => {
+                const g = it.group || '一般項目';
+                if (!groups[g]) groups[g] = [];
+                groups[g].push(it);
+              });
+              return `
+                <div class="glass-card rounded-2xl p-4 shadow-sm">
+                  <div class="flex items-start justify-between gap-2 cursor-pointer" onclick="toggleMaintExpand('${m.id}')">
+                    <div class="flex items-start gap-2.5 min-w-0">
+                      <div class="w-9 h-9 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0 mt-0.5">
+                        <i data-lucide="wrench" class="w-4 h-4"></i>
+                      </div>
+                      <div class="min-w-0">
+                        <div class="font-bold text-slate-900 text-sm">${escapeHtml(m.title)}</div>
+                        <div class="text-xs text-slate-500 mt-0.5">${m.date} · ${fmtNum(m.odometer)} km · ${escapeHtml(m.shop)}</div>
+                        <div class="flex flex-wrap gap-1.5 mt-1.5">
+                          ${m.orderNo ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">工單 ${escapeHtml(m.orderNo)}</span>` : ''}
+                          ${m.invoice ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">發票 ${escapeHtml(m.invoice)}</span>` : ''}
+                          ${m.discount > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">原價 $${fmtNum(m.originalTotal)} · 折抵 $${fmtNum(m.discount)}</span>` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="font-extrabold text-slate-900 text-base">NT$${fmtNum(m.actualPaid)}</div>
+                      <div class="text-[11px] text-blue-600 font-medium mt-0.5">${isOpen ? '收合細項 ▲' : '展開細項 ▼'}</div>
+                    </div>
+                  </div>
+                  ${m.notes ? `<p class="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200/70 rounded-lg px-2.5 py-1.5">${escapeHtml(m.notes)}</p>` : ''}
+                  ${isOpen ? `
+                    <div class="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
+                      ${Object.entries(groups).map(([gName, rows]) => `
+                        <div class="rounded-xl bg-slate-50 p-2.5 border border-slate-200/70">
+                          <div class="text-xs font-bold text-slate-700 mb-1.5">📦 ${escapeHtml(gName)}</div>
+                          <div class="space-y-1">
+                            ${rows.map(it => `
+                              <div class="flex items-center justify-between text-xs gap-2">
+                                <span class="text-slate-700">
+                                  <span class="inline-block text-[10px] px-1 rounded bg-white border border-slate-200 text-slate-500 mr-1">${escapeHtml(it.type || '')}</span>
+                                  ${escapeHtml(it.name)}
+                                  ${it.code ? `<span class="text-[10px] text-slate-400 ml-1">${escapeHtml(it.code)}</span>` : ''}
+                                </span>
+                                <span class="font-semibold text-slate-800 shrink-0">${it.price > 0 ? '$' + fmtNum(it.price) : '含於套餐/贈'}</span>
+                              </div>
+                            `).join('')}
+                          </div>
+                        </div>
+                      `).join('')}
+                      <div class="flex items-center justify-between pt-1 text-xs">
+                        <button type="button" onclick="openEditMaintPaidModal('${m.id}')" class="text-blue-600 font-semibold hover:underline">修改實付金額/備註</button>
+                        <button type="button" onclick="deleteMaint('${m.id}')" class="text-rose-600 hover:underline">刪除此筆保養</button>
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }
+            // Paid fixed bill
+            const b = item.data;
+            return `
+              <div class="glass-card rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="receipt" class="w-4 h-4"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="font-bold text-slate-900 text-sm truncate">${escapeHtml(b.title)}</div>
+                    <div class="text-xs text-slate-500">繳費日：${b.paidDate || b.dueDate} · ${escapeHtml(b.category)}</div>
+                  </div>
+                </div>
+                <div class="font-extrabold text-slate-900 text-base shrink-0">NT$${fmtNum(b.amount)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function setRecordFilter(f) {
+      currentRecordFilter = f;
+      renderRecords();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function toggleMaintExpand(id) {
+      if (expandedMaintIds.has(id)) expandedMaintIds.delete(id);
+      else expandedMaintIds.add(id);
+      renderRecords();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    // =========================================================================
+    // VIEW 3: FIXED BILLS, PARKING PLANS & GOOGLE CALENDAR REMINDERS
+    // =========================================================================
+    function renderBills() {
+      const v = getVehicle();
+      const el = document.getElementById('view-bills');
+      const vBills = state.fixedExpenses
+        .filter(b => b.vehicleId === v.id)
+        .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+
+      const categories = v.type === 'car'
+        ? ['牌照稅', '燃料稅', '保險費', '停車費', '保養提醒', '驗車提醒']
+        : ['驗車提醒', '燃料稅'];
+
+      const plans = state.parkingPlans.filter(p => p.vehicleId === v.id);
+
+      el.innerHTML = `
+        <!-- Calendar Sync Banner -->
+        <div class="rounded-2xl bg-slate-900 text-white p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="font-bold text-sm flex items-center gap-1.5">
+              <i data-lucide="calendar-heart" class="w-4 h-4 text-sky-400"></i>
+              獨立 Google 日曆「🚗 愛車提醒」
+            </div>
+            <p class="text-xs text-slate-300 mt-1">每項僅在截止日建 1 筆事件，並自動掛載「提前 30 天」＋「提前 14 天」雙重通知；勾選已繳後自動標註 ✅ 並停止通知。</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="openAddBillModal()" class="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-semibold">+ 新增項目</button>
+            <button type="button" onclick="triggerCalendarSync()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> 同步至日曆
+            </button>
+          </div>
+        </div>
+
+        ${v.type === 'car' ? `
+          <!-- Parking Plans Manager (Flexible for future spot changes) -->
+          <div class="glass-card rounded-2xl p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-bold text-slate-900 text-sm">🅿️ 停車位費率與換車位方案管理</h3>
+                <p class="text-xs text-slate-500">支援月繳／年繳切換與未來換車位紀錄，新增方案不覆蓋歷史帳目</p>
+              </div>
+              <button type="button" onclick="openParkingPlanModal()" class="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold shrink-0">+ 換車位/新方案</button>
+            </div>
+            <div class="space-y-2">
+              ${plans.map(p => `
+                <div class="p-3 rounded-xl border ${p.active ? 'bg-blue-50/60 border-blue-200' : 'bg-slate-50 border-slate-200'} flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span class="font-bold text-slate-900 text-sm">${escapeHtml(p.name)}</span>
+                      ${p.active ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-600 text-white font-semibold">使用中</span>' : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">歷史方案</span>'}
+                      <span class="text-[11px] px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">${p.cycle === 'yearly' ? '年繳制' : '月繳制'}</span>
+                    </div>
+                    <div class="text-xs text-slate-600 mt-1">
+                      月繳 $${fmtNum(p.monthlyRate)} · 年繳 $${fmtNum(p.yearlyRate)}（折 ${p.discountMonths} 個月）· 每年 ${p.dueMonth}/${p.dueDay} 前繳交
+                    </div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(p.notes || '')}</div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="openParkingPlanModal('${p.id}')" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">編輯</button>
+                    <button type="button" onclick="generateParkingBillFromPlan('${p.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">產生下期帳單</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Grouped Fixed Expenses & Reminders -->
+        ${categories.map(cat => {
+          const rows = vBills.filter(b => b.category === cat);
+          return `
+            <div class="glass-card rounded-2xl p-4 shadow-sm space-y-2.5">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(cat)} <span class="text-slate-400 font-normal">(${rows.length})</span></h3>
+                ${cat === '保險費' ? '<span class="text-[11px] text-blue-600">可直接點金額格填寫保費</span>' : ''}
+              </div>
+              <div class="space-y-2">
+                ${rows.length === 0 ? '<p class="text-xs text-slate-400">尚無紀錄</p>' : rows.map(b => {
+                  const d = daysUntil(b.dueDate);
+                  return `
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="font-bold text-slate-900 text-sm">${escapeHtml(b.title)}</div>
+                          <div class="text-xs text-slate-500 mt-0.5">
+                            截止日：<span class="font-medium text-slate-700">${b.dueDate}</span>
+                            ${!b.paid && d !== null ? `<span class="ml-1.5 font-semibold ${d <= 30 ? 'text-rose-600' : 'text-blue-600'}">(${d >= 0 ? '剩 ' + d + ' 天' : '逾期 ' + Math.abs(d) + ' 天'})</span>` : ''}
+                          </div>
+                        </div>
+                        <button type="button" onclick="openEditBillModal('${b.id}')" class="text-right shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 transition" title="點擊編輯金額或備註">
+                          <div class="font-extrabold text-sm ${b.amount > 0 ? 'text-slate-900' : 'text-amber-600'}">
+                            ${b.amount > 0 ? 'NT$' + fmtNum(b.amount) : '點此填金額'}
+                          </div>
+                        </button>
+                      </div>
+                      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60 text-xs">
+                        <div class="flex items-center gap-3">
+                          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                            <input type="checkbox" ${b.paid ? 'checked' : ''} onchange="toggleBillPaid('${b.id}')" class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500" />
+                            <span class="font-semibold ${b.paid ? 'text-emerald-700' : 'text-slate-600'}">${b.paid ? '已繳/已完成' : '未繳'}</span>
+                          </label>
+                          ${b.paid ? `
+                            <span class="text-slate-500">日期：
+                              <input type="date" value="${b.paidDate || todayISO()}" onchange="updateBillPaidDate('${b.id}', this.value)" class="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs text-slate-700" />
+                            </span>
+                          ` : ''}
+                        </div>
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                          <input type="checkbox" ${b.syncCalendar ? 'checked' : ''} onchange="toggleBillCalendar('${b.id}')" class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500" />
+                          <span class="${b.syncCalendar ? 'text-blue-700 font-semibold' : 'text-slate-400'}">帶入日曆</span>
+                        </label>
+                      </div>
+                      ${b.notes ? `<div class="text-[11px] text-slate-500">${escapeHtml(b.notes)}</div>` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      `;
+    }
+
+    function toggleBillPaid(id) {
+      const b = state.fixedExpenses.find(x => x.id === id);
+      if (!b) return;
+      b.paid = !b.paid;
+      if (b.paid && !b.paidDate) b.paidDate = todayISO();
+      if (!b.paid) b.paidDate = '';
+      saveState();
+      pushToCloud(true);
+      renderCurrentTab();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      showToast(b.paid ? `已標記「${b.title}」為已繳 (${b.paidDate})` : `已改回未繳狀態`);
+    }
+
+    function updateBillPaidDate(id, val) {
+      const b = state.fixedExpenses.find(x => x.id === id);
+      if (!b) return;
+      b.paidDate = val;
+      saveState();
+      pushToCloud(true);
+      showToast('已更新繳費日期');
+    }
+
+    function toggleBillCalendar(id) {
+      const b = state.fixedExpenses.find(x => x.id === id);
+      if (!b) return;
+      b.syncCalendar = !b.syncCalendar;
+      saveState();
+      pushToCloud(true);
+      renderCurrentTab();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      showToast(b.syncCalendar ? '已開啟此項 Google 日曆提醒' : '已關閉此項日曆提醒');
+    }
+
+    // =========================================================================
+    // VIEW 4: ANALYTICS (CHART.JS)
+    // =========================================================================
+    function renderAnalytics() {
+      const v = getVehicle();
+      const el = document.getElementById('view-analytics');
+      const fuelStats = getFuelStats(v.id);
+      const maintTotal = state.maintenanceRecords.filter(m => m.vehicleId === v.id).reduce((s, m) => s + Number(m.actualPaid || 0), 0);
+      const paidBills = state.fixedExpenses.filter(b => b.vehicleId === v.id && b.paid);
+      const taxTotal = paidBills.filter(b => b.category === '牌照稅' || b.category === '燃料稅').reduce((s, b) => s + Number(b.amount || 0), 0);
+      const insTotal = paidBills.filter(b => b.category === '保險費').reduce((s, b) => s + Number(b.amount || 0), 0);
+      const parkTotal = paidBills.filter(b => b.category === '停車費').reduce((s, b) => s + Number(b.amount || 0), 0);
+      const grandTotal = fuelStats.totalAmount + maintTotal + taxTotal + insTotal + parkTotal;
+
+      const km = v.odometer > 0 ? v.odometer : 1;
+      const fuelPerKm = v.odometer > 0 ? (fuelStats.totalAmount / km).toFixed(2) : '—';
+      const allPerKm = v.odometer > 0 ? (grandTotal / km).toFixed(2) : '—';
+
+      el.innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="glass-card rounded-2xl p-3.5 shadow-sm">
+            <div class="text-xs text-slate-500">累計總養車支出</div>
+            <div class="text-xl font-extrabold text-slate-900 mt-1">NT$${fmtNum(grandTotal)}</div>
+          </div>
+          <div class="glass-card rounded-2xl p-3.5 shadow-sm">
+            <div class="text-xs text-slate-500">純油費 / 公里</div>
+            <div class="text-xl font-extrabold text-blue-600 mt-1">$${fuelPerKm}</div>
+          </div>
+          <div class="glass-card rounded-2xl p-3.5 shadow-sm">
+            <div class="text-xs text-slate-500">全持有成本 / 公里</div>
+            <div class="text-xl font-extrabold text-indigo-600 mt-1">$${allPerKm}</div>
+          </div>
+          <div class="glass-card rounded-2xl p-3.5 shadow-sm">
+            <div class="text-xs text-slate-500">平均油耗</div>
+            <div class="text-xl font-extrabold text-emerald-600 mt-1">${fuelStats.avgKmL > 0 ? fuelStats.avgKmL.toFixed(2) + ' km/L' : '—'}</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="glass-card rounded-2xl p-4 shadow-sm">
+            <h3 class="font-bold text-slate-900 text-sm mb-3">費用類別佔比（已繳實付）</h3>
+            <div class="relative h-64">
+              <canvas id="chartCostPie"></canvas>
+            </div>
+          </div>
+          <div class="glass-card rounded-2xl p-4 shadow-sm">
+            <h3 class="font-bold text-slate-900 text-sm mb-3">歷次單桶油耗趨勢 (km/L)</h3>
+            <div class="relative h-64">
+              <canvas id="chartFuelTrend"></canvas>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Destroy old charts cleanly
+      Object.values(chartInstances).forEach(ch => ch && ch.destroy());
+      chartInstances = {};
+
+      if (typeof Chart !== 'undefined') {
+        const pieCtx = document.getElementById('chartCostPie');
+        chartInstances.pie = new Chart(pieCtx, {
+          type: 'doughnut',
+          data: {
+            labels: ['加油費', '保養維修', '牌照/燃料稅', '停車費', '保險費'],
+            datasets: [{
+              data: [fuelStats.totalAmount, maintTotal, taxTotal, parkTotal, insTotal],
+              backgroundColor: ['#2563eb', '#7c3aed', '#f59e0b', '#0ea5e9', '#10b981'],
+              borderWidth: 2,
+              borderColor: '#ffffff'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }
+          }
+        });
+
+        const trendData = fuelStats.list.filter(r => r.tankKmL && r.tankKmL > 4 && r.tankKmL < 25).reverse();
+        const trendCtx = document.getElementById('chartFuelTrend');
+        chartInstances.trend = new Chart(trendCtx, {
+          type: 'line',
+          data: {
+            labels: trendData.map(r => r.date.slice(2)),
+            datasets: [{
+              label: 'km/L',
+              data: trendData.map(r => Number(r.tankKmL.toFixed(2))),
+              borderColor: '#2563eb',
+              backgroundColor: 'rgba(37, 99, 235, 0.12)',
+              fill: true,
+              tension: 0.3,
+              pointRadius: 2.5
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              y: { beginAtZero: false, suggestedMin: 8, suggestedMax: 16 },
+              x: { ticks: { maxTicksLimit: 8, font: { size: 10 } } }
+            },
+            plugins: { legend: { display: false } }
+          }
+        });
+      }
+    }
+
+    // =========================================================================
+    // MODAL SYSTEM & ACTION MENU
+    // =========================================================================
+    function openModal(title, html) {
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalBody').innerHTML = html;
+      document.getElementById('modalOverlay').classList.remove('hidden');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function closeModal() {
+      stopQrScanner();
+      document.getElementById('modalOverlay').classList.add('hidden');
+    }
+
+    function openFabMenu() {
+      openModal('快速新增紀錄', `
+        <div class="grid grid-cols-1 gap-2.5">
+          <button type="button" onclick="openQrInvoiceModal()" class="flex items-center gap-3.5 p-4 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-left transition">
+            <div class="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <i data-lucide="qr-code" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <div class="font-bold text-slate-900">掃描加油站電子發票 QR Code</div>
+              <div class="text-xs text-slate-600 mt-0.5">支援即時鏡頭掃描 ＋ 拍照選圖解析左右兩碼</div>
+            </div>
+          </button>
+          <button type="button" onclick="openPdfImportModal()" class="flex items-center gap-3.5 p-4 rounded-xl bg-violet-50 hover:bg-violet-100 border border-violet-200 text-left transition">
+            <div class="w-11 h-11 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0">
+              <i data-lucide="file-scan" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <div class="font-bold text-slate-900">匯入汽車保養單 PDF（支援加密 PDF）</div>
+              <div class="text-xs text-slate-600 mt-0.5">自動解密解析主單實付金額、套餐細項與耗材重置</div>
+            </div>
+          </button>
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <button type="button" onclick="openFuelFormModal()" class="p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-center font-semibold text-slate-800 text-xs">
+              ⛽ 手動記加油
+            </button>
+            <button type="button" onclick="openAddBillModal()" class="p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-center font-semibold text-slate-800 text-xs">
+              📅 新增稅費/提醒
+            </button>
+          </div>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // FEATURE A: TAIWAN E-INVOICE QR CODE SCANNER & PARSER
+    // =========================================================================
+    function stopQrScanner() {
+      if (activeQrScanner) {
+        try { activeQrScanner.stop().catch(() => {}); } catch (e) {}
+        activeQrScanner = null;
+      }
+    }
+
+    function parseTaiwanInvoiceQR(raw, prevLeft = null) {
+      const text = (raw || '').trim();
+      const out = prevLeft ? { ...prevLeft } : {
+        invoice: '', date: todayISO(), amount: '', liters: '', unitPrice: '', fuelType: '95無鉛Plus', rawItems: ''
+      };
+
+      // Right QR code starts with **
+      if (text.startsWith('**')) {
+        out.rawItems = (out.rawItems ? out.rawItems + ':' : '') + text.slice(2);
+      } else if (text.length >= 77 && /^[A-Z]{2}\d{8}/.test(text)) {
+        // Left QR code standard Taiwan Ministry of Finance spec
+        out.invoice = text.slice(0, 10);
+        const rocY = parseInt(text.slice(10, 13), 10);
+        const mm = text.slice(13, 15);
+        const dd = text.slice(15, 17);
+        if (!isNaN(rocY)) out.date = `${rocY + 1911}-${mm}-${dd}`;
+        const totalHex = text.slice(29, 37);
+        const totalVal = parseInt(totalHex, 16);
+        if (!isNaN(totalVal) && totalVal > 0) out.amount = totalVal;
+        const tail = text.slice(77);
+        if (tail) out.rawItems = (out.rawItems ? out.rawItems + ':' : '') + tail;
+      } else {
+        out.rawItems = text;
+      }
+
+      // Extract fuel type & liters from item tokens (colon-separated Name:Qty:Price)
+      if (out.rawItems) {
+        const parts = out.rawItems.split(':').map(s => s.trim()).filter(Boolean);
+        for (let i = 0; i < parts.length; i++) {
+          const p = parts[i];
+          if (/98|95|92|柴油|無鉛|汽油|Plus/i.test(p)) {
+            if (/98/.test(p)) out.fuelType = '98無鉛';
+            else if (/95.*Plus|Plus.*95/i.test(p)) out.fuelType = '95無鉛Plus';
+            else if (/95/.test(p)) out.fuelType = '95無鉛';
+            else if (/92/.test(p)) out.fuelType = '92無鉛';
+            else if (/柴油/.test(p)) out.fuelType = '超級柴油';
+            const nextQty = parseFloat(parts[i + 1]);
+            const nextPrice = parseFloat(parts[i + 2]);
+            if (!isNaN(nextQty) && nextQty > 0 && nextQty < 150) out.liters = nextQty;
+            if (!isNaN(nextPrice) && nextPrice > 15 && nextPrice < 60) out.unitPrice = nextPrice;
+          }
+        }
+      }
+      if (out.amount && out.liters && !out.unitPrice) {
+        out.unitPrice = Number((out.amount / out.liters).toFixed(2));
+      }
+      return out;
+    }
+
+    function openQrInvoiceModal() {
+      qrLeftPart = null;
+      openModal('掃描加油站電子發票 QR Code', `
+        <div class="space-y-3">
+          <div class="rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-800">
+            先掃發票<strong>左邊 QR Code</strong> 可抓發票號碼、日期與總金額；若油品公升數在右碼，可接著掃<strong>右碼</strong>自動合併。
+          </div>
+          <div id="qrReaderBox" class="w-full rounded-xl overflow-hidden bg-slate-900 min-h-[200px] flex items-center justify-center text-slate-400 text-xs">
+            點擊下方按鈕開啟鏡頭，或直接拍照／選相簿發票
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="startLiveQrCamera()" class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5">
+              <i data-lucide="camera" class="w-4 h-4"></i> 開啟即時鏡頭
+            </button>
+            <label class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer">
+              <i data-lucide="image" class="w-4 h-4"></i> 拍照/選發票照
+              <input type="file" accept="image/*" capture="environment" class="hidden" onchange="scanQrFromImageFile(this)" />
+            </label>
+          </div>
+          <div id="qrStatusText" class="text-xs text-center text-slate-500"></div>
+          <div class="pt-2 border-t border-slate-200">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">或貼上電子發票 QR 原始字串測試解析：</label>
+            <div class="flex gap-2">
+              <input id="qrManualRaw" type="text" placeholder="貼上左碼或右碼字串..." class="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+              <button type="button" onclick="handleQrDecoded(document.getElementById('qrManualRaw').value)" class="px-3 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold">解析</button>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+
+    function startLiveQrCamera() {
+      if (typeof Html5Qrcode === 'undefined') {
+        showToast('QR 套件載入中，請稍候或改用拍照選圖');
+        return;
+      }
+      stopQrScanner();
+      const statusEl = document.getElementById('qrStatusText');
+      statusEl.textContent = '正在啟動手機鏡頭...';
+      activeQrScanner = new Html5Qrcode('qrReaderBox');
+      activeQrScanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        (decodedText) => handleQrDecoded(decodedText),
+        () => {}
+      ).then(() => {
+        statusEl.textContent = '鏡頭已啟動，請對準發票左邊 QR Code';
+      }).catch(() => {
+        statusEl.textContent = '此環境無法直接開即時鏡頭，請改按右側「拍照/選發票照」按鈕！';
+      });
+    }
+
+    async function scanQrFromImageFile(input) {
+      const file = input.files && input.files[0];
+      if (!file || typeof Html5Qrcode === 'undefined') return;
+      const statusEl = document.getElementById('qrStatusText');
+      statusEl.textContent = '正在辨識發票照片中的 QR Code...';
+      try {
+        stopQrScanner();
+        const scanner = new Html5Qrcode('qrReaderBox');
+        const decoded = await scanner.scanFile(file, true);
+        handleQrDecoded(decoded);
+      } catch (err) {
+        statusEl.textContent = '照片中未偵測到清晰的 QR Code，請拉近對焦重拍或手動輸入。';
+      }
+    }
+
+    function handleQrDecoded(rawText) {
+      if (!rawText) return;
+      const parsed = parseTaiwanInvoiceQR(rawText, qrLeftPart);
+      qrLeftPart = parsed;
+      // If we got invoice+amount AND liters, go straight to fuel form!
+      if (parsed.invoice && parsed.amount && parsed.liters) {
+        stopQrScanner();
+        showToast('發票 QR Code 解析完成！請補填當下里程');
+        openFuelFormModal(parsed);
+        return;
+      }
+      // If we got left QR (invoice+amount) but missing liters, let user either scan right QR or proceed
+      const statusEl = document.getElementById('qrStatusText');
+      if (statusEl) {
+        statusEl.innerHTML = `
+          <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-left space-y-1.5">
+            <div>✅ 已讀到：發票 <strong>${escapeHtml(parsed.invoice || '—')}</strong> · ${parsed.date} · 金額 <strong>$${fmtNum(parsed.amount)}</strong></div>
+            <div>若要自動帶入公升數，請稍微右移對準<strong>右邊 QR Code</strong>；或直接下一步手動補公升數。</div>
+            <button type="button" onclick="stopQrScanner(); openFuelFormModal(qrLeftPart)" class="mt-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold text-xs">直接進入表單補填 →</button>
+          </div>
+        `;
+      }
+    }
+
+    function openFuelFormModal(prefill = {}) {
+      const v = getVehicle();
+      openModal('新增加油紀錄', `
+        <form id="fuelForm" class="space-y-3" onsubmit="submitFuelForm(event)">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">日期</label>
+              <input name="date" type="date" required value="${prefill.date || todayISO()}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">當下里程 (km) *</label>
+              <input name="odometer" type="number" required placeholder="目前 ${v.odometer}" value="${prefill.odometer || ''}" class="w-full px-3 py-2 rounded-lg border border-blue-400 bg-blue-50/40 text-sm font-bold" />
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">加油金額 *</label>
+              <input id="fAmount" name="amount" type="number" required value="${prefill.amount || ''}" oninput="autoCalcFuelPrice()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">公升數 (L) *</label>
+              <input id="fLiters" name="liters" type="number" step="0.01" required value="${prefill.liters || ''}" oninput="autoCalcFuelPrice()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">單價 (/L)</label>
+              <input id="fUnitPrice" name="unitPrice" type="number" step="0.1" value="${prefill.unitPrice || ''}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">燃料種類</label>
+              <select name="fuelType" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                ${['95無鉛Plus','95無鉛','98無鉛','92無鉛','超級柴油'].map(ft => `<option ${prefill.fuelType === ft ? 'selected' : ''}>${ft}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">發票號碼</label>
+              <input name="invoice" type="text" value="${escapeHtml(prefill.invoice || '')}" placeholder="例：AB12345678" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm uppercase" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">儲存並自動更新總里程與耗材</button>
+        </form>
+      `);
+    }
+
+    function autoCalcFuelPrice() {
+      const a = parseFloat(document.getElementById('fAmount')?.value);
+      const l = parseFloat(document.getElementById('fLiters')?.value);
+      const u = document.getElementById('fUnitPrice');
+      if (a > 0 && l > 0 && u) u.value = (a / l).toFixed(1);
+    }
+
+    function submitFuelForm(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const v = getVehicle();
+      const odo = Number(fd.get('odometer'));
+      const rec = {
+        id: 'fuel_' + Date.now(),
+        vehicleId: v.id,
+        date: fd.get('date'),
+        odometer: odo,
+        amount: Number(fd.get('amount')),
+        liters: Number(fd.get('liters')),
+        unitPrice: Number(fd.get('unitPrice') || 0),
+        fuelType: fd.get('fuelType'),
+        invoice: String(fd.get('invoice') || '').toUpperCase().trim(),
+        fullTank: true,
+        notes: ''
+      };
+      state.fuelRecords.unshift(rec);
+      if (odo > v.odometer) v.odometer = odo;
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('已儲存加油紀錄，總里程與耗材進度已連動更新！');
+    }
+
+    function deleteFuel(id) {
+      state.fuelRecords = state.fuelRecords.filter(r => r.id !== id);
+      saveState();
+      pushToCloud(true);
+      renderAll();
+      showToast('已刪除該筆加油紀錄');
+    }
+
+    // =========================================================================
+    // FEATURE B: ENCRYPTED MAINTENANCE PDF PARSER (OFFLINE + OPTIONAL GEMINI)
+    // =========================================================================
+    function openPdfImportModal() {
+      const v = getVehicle();
+      openModal('匯入保養單加密 PDF', `
+        <div class="space-y-3">
+          <div class="rounded-xl bg-violet-50 border border-violet-200 p-3 text-xs text-violet-900">
+            支援 NISSAN 元隆汽車加密 PDF 自動解密（將自動帶入車輛設定密碼）。
+            ${config.geminiKey ? '<span class="block mt-1 text-emerald-700 font-semibold">✓ 已啟用 Gemini AI 視覺解析模式（100% 解決字體缺碼與掃描檔）</span>' : '<span class="block mt-1 text-slate-600">目前為「純離線解析」模式；若遇原廠缺字碼或掃描檔，可在右上角設定填入免費 Gemini API Key 升級視覺解析。</span>'}
+          </div>
+          <div class="grid grid-cols-3 gap-2.5">
+            <div class="col-span-1">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">PDF 密碼</label>
+              <input id="pdfPassInput" type="text" value="${escapeHtml(v.pdfPassword || '')}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div class="col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">選擇保養單 PDF</label>
+              <input id="pdfFileInput" type="file" accept="application/pdf" class="w-full text-xs text-slate-600 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-violet-600 file:text-white file:font-semibold" />
+            </div>
+          </div>
+          <button type="button" onclick="runPdfParse()" class="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm">開始解密並解析 PDF</button>
+          <div id="pdfParseStatus" class="text-xs text-slate-500"></div>
+        </div>
+      `);
+    }
+
+    function dedupNissanBold(str) {
+      // Fix Nissan fake-bold doubled chars like "22002266--0099--3300" -> "2026-09-30"
+      return str.replace(/([A-Za-z0-9\-\.\,\:\$])\1/g, '$1');
+    }
+
+    async function runPdfParse() {
+      const fileInput = document.getElementById('pdfFileInput');
+      const pass = document.getElementById('pdfPassInput').value.trim();
+      const status = document.getElementById('pdfParseStatus');
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) { showToast('請先選擇一份 PDF 檔案'); return; }
+      if (typeof pdfjsLib === 'undefined') { showToast('PDF 解析引擎尚未就緒'); return; }
+
+      status.textContent = '正在解密讀取 PDF...';
+      try {
+        const buf = await file.arrayBuffer();
+        let pdf;
+        try {
+          pdf = await pdfjsLib.getDocument({ data: buf, password: pass }).promise;
+        } catch (err) {
+          pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        }
+
+        // If Gemini API Key is configured, render first 2 pages to JPEG and call Gemini Vision
+        if (config.geminiKey) {
+          status.textContent = '正在以 Gemini 視覺模式精準解析明細（自動避開字體缺碼）...';
+          const parts = [{
+            text: '請解析這份台灣汽車保養維修明細表，只回傳合法 JSON，格式：{"date":"YYYY-MM-DD","odometer":數字,"title":"主標題","shop":"廠名","orderNo":"工單號","invoice":"發票號碼","actualPaid":實付金額數字,"originalTotal":原價數字,"discount":折抵金額數字,"nextServiceDate":"YYYY-MM-DD或空字串","notes":"技師建議或折抵說明","items":[{"group":"套餐名或單項零件","type":"套餐|工資|零件","name":"品名","code":"料號","qty":數量數字,"price":金額數字}]}'
+          }];
+          const maxPages = Math.min(2, pdf.numPages);
+          for (let p = 1; p <= maxPages; p++) {
+            const page = await pdf.getPage(p);
+            const vp = page.getViewport({ scale: 1.6 });
+            const canvas = document.createElement('canvas');
+            canvas.width = vp.width;
+            canvas.height = vp.height;
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+            const b64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+            parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+          }
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(config.geminiKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json' } })
+          });
+          const data = await resp.json();
+          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const parsed = JSON.parse(txt);
+          openMaintConfirmModal(parsed);
+          return;
+        }
+
+        // Offline text extraction fallback
+        status.textContent = '正在進行離線文字解析...';
+        let fullText = '';
+        const maxPages = Math.min(2, pdf.numPages);
+        for (let p = 1; p <= maxPages; p++) {
+          const page = await pdf.getPage(p);
+          const content = await page.getTextContent();
+          fullText += content.items.map(it => it.str).join(' ') + '\n';
+        }
+        const cleaned = dedupNissanBold(fullText);
+        const dateMatch = cleaned.match(/結帳日期[:\s]*(\d{4}-\d{2}-\d{2})/) || cleaned.match(/(\d{4}-\d{2}-\d{2})/);
+        const odoMatch = cleaned.match(/進廠里程[:\s]*(\d{3,6})/);
+        const orderMatch = cleaned.match(/([A-Z]\d{9})/);
+        const paidMatch = cleaned.match(/實際應付金額[^\d]*([\d,]+)/) || cleaned.match(/信用卡[^\d]*([\d,]+)/);
+        const origMatch = cleaned.match(/本次合計[^\d]*([\d,]+)/);
+        const nextDateMatch = cleaned.match(/建議返廠[^\d]*(\d{4}-\d{2}-\d{2})/);
+        const invMatch = cleaned.match(/([A-Z]{2}\d{8})/);
+
+        const parsed = {
+          date: dateMatch ? dateMatch[1] : todayISO(),
+          odometer: odoMatch ? Number(odoMatch[1]) : getVehicle().odometer,
+          title: '定期保養維修 (PDF 匯入)',
+          shop: cleaned.includes('八德') ? 'NISSAN 元隆汽車 八德廠' : '汽車保修廠',
+          orderNo: orderMatch ? orderMatch[1] : '',
+          invoice: invMatch ? invMatch[1] : '',
+          actualPaid: paidMatch ? Number(paidMatch[1].replace(/,/g, '')) : 0,
+          originalTotal: origMatch ? Number(origMatch[1].replace(/,/g, '')) : 0,
+          discount: 0,
+          nextServiceDate: nextDateMatch ? nextDateMatch[1] : '',
+          notes: '離線解析完成（若有少數字體缺碼請直接於下方微調）',
+          items: []
+        };
+        if (parsed.originalTotal > parsed.actualPaid && parsed.actualPaid > 0) {
+          parsed.discount = parsed.originalTotal - parsed.actualPaid;
+        }
+        openMaintConfirmModal(parsed);
+      } catch (err) {
+        status.textContent = '解密或解析失敗：請確認 PDF 解密密碼是否正確。';
+      }
+    }
+
+    function openMaintConfirmModal(parsed) {
+      const v = getVehicle();
+      const itemsText = (parsed.items || []).map(it => `${it.group || '一般'} | ${it.type || '項目'} | ${it.name} | ${it.price || 0}`).join('\n');
+      const fullSearchStr = (parsed.title || '') + ' ' + itemsText;
+      const vCons = state.consumables.filter(c => c.vehicleId === v.id);
+
+      openModal('確認匯入保養維修紀錄', `
+        <form id="maintConfirmForm" class="space-y-3" onsubmit="submitMaintForm(event)">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">日期</label>
+              <input name="date" type="date" required value="${parsed.date || todayISO()}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">進廠里程 (km)</label>
+              <input name="odometer" type="number" required value="${parsed.odometer || v.odometer}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">保養標題</label>
+            <input name="title" type="text" required value="${escapeHtml(parsed.title || '')}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">實付金額 *</label>
+              <input name="actualPaid" type="number" required value="${parsed.actualPaid || 0}" class="w-full px-3 py-2 rounded-lg border border-blue-400 bg-blue-50/40 text-sm font-bold" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">原價</label>
+              <input name="originalTotal" type="number" value="${parsed.originalTotal || 0}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">折抵</label>
+              <input name="discount" type="number" value="${parsed.discount || 0}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">工單號</label>
+              <input name="orderNo" type="text" value="${escapeHtml(parsed.orderNo || '')}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">下次定保建議日</label>
+              <input name="nextServiceDate" type="date" value="${parsed.nextServiceDate || ''}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <input type="hidden" name="shop" value="${escapeHtml(parsed.shop || 'NISSAN 元隆汽車 八德廠')}" />
+          <input type="hidden" name="invoice" value="${escapeHtml(parsed.invoice || '')}" />
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">細項明細（每行格式：群組 | 類型 | 品名 | 金額）</label>
+            <textarea name="itemsRaw" rows="4" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono">${escapeHtml(itemsText)}</textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">備註 / 技師建議</label>
+            <input name="notes" type="text" value="${escapeHtml(parsed.notes || '')}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          ${vCons.length > 0 ? `
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-xs font-bold text-slate-700 mb-1.5">同步重置耗材進度條（已依關鍵字自動勾選）：</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${vCons.map(c => {
+                  const matched = (c.keywords || []).some(kw => fullSearchStr.includes(kw));
+                  return `
+                    <label class="inline-flex items-center gap-1.5 text-xs text-slate-700">
+                      <input type="checkbox" name="resetCons" value="${c.id}" ${matched ? 'checked' : ''} class="rounded text-violet-600" />
+                      <span>${escapeHtml(c.name)}</span>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm">確認寫入保養紀錄</button>
+        </form>
+      `);
+    }
+
+    function submitMaintForm(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const v = getVehicle();
+      const odo = Number(fd.get('odometer'));
+      const date = fd.get('date');
+      const items = String(fd.get('itemsRaw') || '').split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+        const p = line.split('|').map(s => s.trim());
+        return { group: p[0] || '一般', type: p[1] || '項目', name: p[2] || line, code: '', qty: 1, price: Number(p[3] || 0) };
+      });
+      const rec = {
+        id: 'maint_' + Date.now(),
+        vehicleId: v.id,
+        date,
+        odometer: odo,
+        title: fd.get('title'),
+        shop: fd.get('shop'),
+        orderNo: fd.get('orderNo'),
+        invoice: fd.get('invoice'),
+        docType: 'PDF匯入',
+        actualPaid: Number(fd.get('actualPaid') || 0),
+        originalTotal: Number(fd.get('originalTotal') || 0),
+        discount: Number(fd.get('discount') || 0),
+        labor: 0,
+        parts: 0,
+        nextServiceDate: fd.get('nextServiceDate') || '',
+        nextServiceKm: '',
+        notes: fd.get('notes') || '',
+        items
+      };
+      state.maintenanceRecords.unshift(rec);
+      if (odo > v.odometer) v.odometer = odo;
+
+      // Reset checked consumables
+      const resetIds = fd.getAll('resetCons');
+      state.consumables.forEach(c => {
+        if (resetIds.includes(c.id)) {
+          c.lastDate = date;
+          c.lastKm = odo;
+        }
+      });
+
+      // Auto-create next service calendar reminder if provided
+      if (rec.nextServiceDate) {
+        state.fixedExpenses.push({
+          id: 'fix_svc_' + Date.now(),
+          vehicleId: v.id,
+          category: '保養提醒',
+          year: Number(rec.nextServiceDate.slice(0, 4)),
+          title: `${v.name} 下次定期保養建議`,
+          dueDate: rec.nextServiceDate,
+          amount: 0,
+          paid: false,
+          paidDate: '',
+          syncCalendar: true,
+          calendarEventId: '',
+          notes: `由 ${date} 保養單自動建立`
+        });
+      }
+
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('已匯入保養紀錄並更新耗材與下次保養提醒！');
+    }
+
+    function openEditMaintPaidModal(id) {
+      const m = state.maintenanceRecords.find(x => x.id === id);
+      if (!m) return;
+      openModal('修改保養實付金額與備註', `
+        <form class="space-y-3" onsubmit="saveMaintEdit(event, '${id}')">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">實付金額 (NT$)</label>
+            <input name="actualPaid" type="number" required value="${m.actualPaid}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">備註</label>
+            <textarea name="notes" rows="3" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm">${escapeHtml(m.notes || '')}</textarea>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">儲存修改</button>
+        </form>
+      `);
+    }
+
+    function saveMaintEdit(e, id) {
+      e.preventDefault();
+      const m = state.maintenanceRecords.find(x => x.id === id);
+      if (!m) return;
+      const fd = new FormData(e.target);
+      m.actualPaid = Number(fd.get('actualPaid'));
+      m.notes = fd.get('notes');
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('已更新保養紀錄');
+    }
+
+    function deleteMaint(id) {
+      state.maintenanceRecords = state.maintenanceRecords.filter(x => x.id !== id);
+      saveState();
+      pushToCloud(true);
+      renderAll();
+      showToast('已刪除保養紀錄');
+    }
+
+    // =========================================================================
+    // OTHER MODALS: ODOMETER, BILLS, PARKING PLANS, CONSUMABLES, SETTINGS
+    // =========================================================================
+    function openEditOdometerModal() {
+      const v = getVehicle();
+      openModal('更新目前總里程', `
+        <form class="space-y-3" onsubmit="saveOdometer(event)">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">${escapeHtml(v.name)} 目前總里程 (公里)</label>
+            <input name="odometer" type="number" required value="${v.odometer}" class="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-lg font-bold" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">更新並重算耗材進度</button>
+        </form>
+      `);
+    }
+
+    function saveOdometer(e) {
+      e.preventDefault();
+      const v = getVehicle();
+      v.odometer = Number(new FormData(e.target).get('odometer'));
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('總里程已更新');
+    }
+
+    function openEditBillModal(id) {
+      const b = state.fixedExpenses.find(x => x.id === id);
+      if (!b) return;
+      openModal('編輯費用與提醒', `
+        <form class="space-y-3" onsubmit="saveBillEdit(event, '${id}')">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">標題</label>
+            <input name="title" type="text" required value="${escapeHtml(b.title)}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">金額 (NT$)</label>
+              <input name="amount" type="number" required value="${b.amount || 0}" class="w-full px-3 py-2 rounded-lg border border-blue-400 bg-blue-50/40 text-sm font-bold" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">截止日期</label>
+              <input name="dueDate" type="date" required value="${b.dueDate}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">備註（例：強制險／任意險明細）</label>
+            <input name="notes" type="text" value="${escapeHtml(b.notes || '')}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div class="flex gap-2">
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">儲存</button>
+            <button type="button" onclick="deleteBill('${id}')" class="px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm">刪除</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function saveBillEdit(e, id) {
+      e.preventDefault();
+      const b = state.fixedExpenses.find(x => x.id === id);
+      if (!b) return;
+      const fd = new FormData(e.target);
+      b.title = fd.get('title');
+      b.amount = Number(fd.get('amount') || 0);
+      b.dueDate = fd.get('dueDate');
+      b.notes = fd.get('notes') || '';
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('已儲存費用項目');
+    }
+
+    function deleteBill(id) {
+      state.fixedExpenses = state.fixedExpenses.filter(x => x.id !== id);
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('已刪除該項目');
+    }
+
+    function openAddBillModal() {
+      const v = getVehicle();
+      openModal('新增稅費／保險／停車／提醒', `
+        <form class="space-y-3" onsubmit="submitNewBill(event)">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">分類</label>
+              <select name="category" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                <option>牌照稅</option><option>燃料稅</option><option>保險費</option><option>停車費</option><option>保養提醒</option><option>驗車提醒</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">截止日期</label>
+              <input name="dueDate" type="date" required value="${todayISO()}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">標題</label>
+            <input name="title" type="text" required placeholder="例：2028 牌照稅" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">金額 (NT$)</label>
+              <input name="amount" type="number" value="0" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div class="flex items-end pb-2">
+              <label class="inline-flex items-center gap-2 text-xs font-semibold text-blue-700">
+                <input type="checkbox" name="syncCalendar" checked class="w-4 h-4 rounded" /> 同步至 Google 日曆
+              </label>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">備註</label>
+            <input name="notes" type="text" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">新增提醒</button>
+        </form>
+      `);
+    }
+
+    function submitNewBill(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const v = getVehicle();
+      const dueDate = fd.get('dueDate');
+      state.fixedExpenses.push({
+        id: 'fix_' + Date.now(),
+        vehicleId: v.id,
+        category: fd.get('category'),
+        year: Number(dueDate.slice(0, 4)),
+        title: fd.get('title'),
+        dueDate,
+        amount: Number(fd.get('amount') || 0),
+        paid: false,
+        paidDate: '',
+        syncCalendar: fd.get('syncCalendar') === 'on',
+        calendarEventId: '',
+        notes: fd.get('notes') || ''
+      });
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('已新增固定費用與提醒');
+    }
+
+    function openParkingPlanModal(planId = null) {
+      const p = planId ? state.parkingPlans.find(x => x.id === planId) : {
+        name: '', cycle: 'yearly', monthlyRate: 4000, yearlyRate: 44000, discountMonths: 1, dueMonth: 7, dueDay: 31, syncCalendar: true, notes: ''
+      };
+      openModal(planId ? '編輯車位方案' : '新增車位／費率方案（換車位不蓋舊帳）', `
+        <form class="space-y-3" onsubmit="saveParkingPlan(event, '${planId || ''}')">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">車位名稱／地點</label>
+            <input name="name" type="text" required value="${escapeHtml(p.name)}" placeholder="例：新社區 B2 車位" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">繳費方式</label>
+              <select name="cycle" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                <option value="yearly" ${p.cycle === 'yearly' ? 'selected' : ''}>年繳（折免月數）</option>
+                <option value="monthly" ${p.cycle === 'monthly' ? 'selected' : ''}>月繳</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">年繳折免月數</label>
+              <input name="discountMonths" type="number" step="0.5" value="${p.discountMonths}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">月繳金額</label>
+              <input name="monthlyRate" type="number" required value="${p.monthlyRate}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">年繳金額</label>
+              <input name="yearlyRate" type="number" required value="${p.yearlyRate}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">繳費月份 (1-12)</label>
+              <input name="dueMonth" type="number" min="1" max="12" value="${p.dueMonth}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">繳費日 (1-31)</label>
+              <input name="dueDay" type="number" min="1" max="31" value="${p.dueDay}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <label class="inline-flex items-center gap-2 text-xs font-semibold text-blue-700">
+            <input type="checkbox" name="syncCalendar" ${p.syncCalendar ? 'checked' : ''} class="w-4 h-4 rounded" /> 帶入 Google 日曆提醒
+          </label>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">備註</label>
+            <input name="notes" type="text" value="${escapeHtml(p.notes || '')}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">儲存並設為目前使用方案</button>
+        </form>
+      `);
+    }
+
+    function saveParkingPlan(e, planId) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const v = getVehicle();
+      state.parkingPlans.forEach(x => { if (x.vehicleId === v.id) x.active = false; });
+      const obj = {
+        id: planId || ('park_plan_' + Date.now()),
+        vehicleId: v.id,
+        name: fd.get('name'),
+        cycle: fd.get('cycle'),
+        monthlyRate: Number(fd.get('monthlyRate')),
+        yearlyRate: Number(fd.get('yearlyRate')),
+        discountMonths: Number(fd.get('discountMonths') || 0),
+        dueMonth: Number(fd.get('dueMonth') || 7),
+        dueDay: Number(fd.get('dueDay') || 31),
+        startDate: todayISO(),
+        endDate: '',
+        active: true,
+        syncCalendar: fd.get('syncCalendar') === 'on',
+        notes: fd.get('notes') || ''
+      };
+      if (planId) {
+        const idx = state.parkingPlans.findIndex(x => x.id === planId);
+        if (idx >= 0) state.parkingPlans[idx] = obj;
+      } else {
+        state.parkingPlans.push(obj);
+      }
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('車位方案已更新（歷史停車帳目完整保留）');
+    }
+
+    function generateParkingBillFromPlan(planId) {
+      const p = state.parkingPlans.find(x => x.id === planId);
+      if (!p) return;
+      const now = new Date();
+      let y = now.getFullYear();
+      let m = p.cycle === 'yearly' ? p.dueMonth : (now.getMonth() + 2);
+      if (m > 12) { m = 1; y += 1; }
+      if (p.cycle === 'yearly' && (now.getMonth() + 1) > p.dueMonth) y += 1;
+      const mm = String(m).padStart(2, '0');
+      const dd = String(Math.min(28, p.dueDay)).padStart(2, '0');
+      const dueDate = `${y}-${mm}-${p.dueDay === 31 && [1,3,5,7,8,10,12].includes(m) ? '31' : dd}`;
+      const amt = p.cycle === 'yearly' ? p.yearlyRate : p.monthlyRate;
+      state.fixedExpenses.push({
+        id: 'fix_park_' + Date.now(),
+        vehicleId: p.vehicleId,
+        category: '停車費',
+        year: y,
+        title: `${y}${p.cycle === 'monthly' ? '/' + mm : ''} 停車費${p.cycle === 'yearly' ? '年繳' : '月繳'} (${p.name})`,
+        dueDate,
+        amount: amt,
+        paid: false,
+        paidDate: '',
+        syncCalendar: p.syncCalendar,
+        calendarEventId: '',
+        notes: p.notes
+      });
+      saveState();
+      pushToCloud(true);
+      renderAll();
+      showToast(`已產生下期停車費帳單 (${dueDate} · $${fmtNum(amt)})`);
+    }
+
+    function openConsumableModal() {
+      const v = getVehicle();
+      openModal('新增耗材追蹤項目', `
+        <form class="space-y-3" onsubmit="submitConsumable(event)">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">耗材名稱</label>
+            <input name="name" type="text" required placeholder="例：空氣濾芯" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">里程週期 (km，0=不限)</label>
+              <input name="intervalKm" type="number" value="10000" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">時間週期 (月，0=不限)</label>
+              <input name="intervalMonths" type="number" value="12" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">上次更換日期</label>
+              <input name="lastDate" type="date" value="${todayISO()}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">上次更換里程</label>
+              <input name="lastKm" type="number" value="${v.odometer}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">新增追蹤</button>
+        </form>
+      `);
+    }
+
+    function submitConsumable(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const v = getVehicle();
+      state.consumables.push({
+        id: 'con_' + Date.now(),
+        vehicleId: v.id,
+        name: fd.get('name'),
+        keywords: [fd.get('name')],
+        intervalKm: Number(fd.get('intervalKm') || 0),
+        intervalMonths: Number(fd.get('intervalMonths') || 0),
+        lastDate: fd.get('lastDate'),
+        lastKm: Number(fd.get('lastKm') || 0)
+      });
+      saveState();
+      pushToCloud(true);
+      closeModal();
+      renderAll();
+      showToast('已新增耗材追蹤');
+    }
+
+    function openSettingsModal() {
+      const v = getVehicle();
+      openModal('系統與雲端設定', `
+        <form class="space-y-4" onsubmit="saveSettingsForm(event)">
+          <div class="space-y-2.5">
+            <h4 class="font-bold text-slate-800 text-xs uppercase tracking-wider">Google Sheets / 日曆雲端連動</h4>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">GAS Web App 網址</label>
+              <input name="gasUrl" type="url" value="${escapeHtml(config.gasUrl)}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">個人存取 PIN 碼（需與 Code.gs 一致）</label>
+              <input name="pin" type="password" value="${escapeHtml(config.pin)}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-3 border-t border-slate-200">
+            <h4 class="font-bold text-slate-800 text-xs uppercase tracking-wider">保養單 PDF 解析（選填）</h4>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">免費 Gemini API Key（僅存於本機瀏覽器）</label>
+              <input name="geminiKey" type="password" value="${escapeHtml(config.geminiKey)}" placeholder="留空即使用純離線解析" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+              <p class="text-[11px] text-slate-500 mt-1">填入後可 100% 視覺解析缺字碼與掃描型 PDF；留空則全程離線解析，單據不離機。</p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">${escapeHtml(v.name)} 預設 PDF 解密密碼</label>
+              <input name="pdfPassword" type="text" value="${escapeHtml(v.pdfPassword || '')}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">儲存設定</button>
+        </form>
+
+        <div class="pt-3 border-t border-slate-200 grid grid-cols-2 gap-2">
+          <button type="button" onclick="exportBackupJson()" class="py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">匯出 JSON 備份</button>
+          <label class="py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold text-center cursor-pointer">
+            匯入 JSON 還原
+            <input type="file" accept="application/json" class="hidden" onchange="importBackupJson(this)" />
+          </label>
+        </div>
+      `);
+    }
+
+    function saveSettingsForm(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      config.gasUrl = String(fd.get('gasUrl') || '').trim();
+      config.pin = String(fd.get('pin') || '').trim();
+      config.geminiKey = String(fd.get('geminiKey') || '').trim();
+      saveConfig();
+      const v = getVehicle();
+      v.pdfPassword = String(fd.get('pdfPassword') || '').trim();
+      saveState();
+      closeModal();
+      renderAll();
+      if (config.gasUrl && config.pin) {
+        syncFromCloud();
+      } else {
+        showToast('設定已儲存！');
+      }
+    }
+
+    function exportBackupJson() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `car_care_backup_${todayISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已下載 JSON 備份檔');
+    }
+
+    function importBackupJson(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (parsed && Array.isArray(parsed.vehicles)) {
+            state = parsed;
+            saveState();
+            closeModal();
+            renderAll();
+            showToast('已成功還原 JSON 資料');
+          }
+        } catch (err) {
+          showToast('JSON 格式不正確');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // =========================================================================
+    // WIRE GLOBAL EVENTS & BOOT
+    // =========================================================================
+    document.getElementById('vehicleSelect').addEventListener('change', (e) => {
+      currentVehicleId = e.target.value;
+      renderAll();
+    });
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    document.getElementById('btnFab').addEventListener('click', openFabMenu);
+    document.getElementById('btnOpenSettings').addEventListener('click', openSettingsModal);
+    document.getElementById('btnQuickSync').addEventListener('click', syncFromCloud);
+    document.getElementById('btnCloseModal').addEventListener('click', closeModal);
+    document.getElementById('modalOverlay').addEventListener('click', (e) => {
+      if (e.target.id === 'modalOverlay') closeModal();
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
