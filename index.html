@@ -246,18 +246,32 @@
         const usedLiters = list.slice(0, list.length - 1).reduce((s, r) => s + Number(r.liters || 0), 0);
         if (dist > 0 && usedLiters > 0) avgKmL = dist / usedLiters;
       }
-      // Per-tank metrics
-      const enriched = list.map((r, idx) => {
-        const prev = list[idx + 1];
-        let tankKmL = null;
-        let costPerKm = null;
-        if (prev && r.odometer > prev.odometer && r.liters > 0) {
-          const dist = r.odometer - prev.odometer;
-          tankKmL = dist / r.liters;
-          costPerKm = r.amount > 0 ? r.amount / dist : 0;
+      // Chronological pass (oldest -> newest) to merge partial-tank fills cleanly
+      const asc = [...list].reverse();
+      let lastFullOdo = null;
+      let accLiters = 0;
+      let accAmount = 0;
+      const metricMap = {};
+      asc.forEach(r => {
+        const isFull = r.fullTank !== false;
+        if (lastFullOdo === null) {
+          if (isFull) lastFullOdo = r.odometer;
+          metricMap[r.id] = { tankKmL: null, costPerKm: null };
+          return;
         }
-        return { ...r, tankKmL, costPerKm };
+        accLiters += Number(r.liters || 0);
+        accAmount += Number(r.amount || 0);
+        if (isFull && r.odometer > lastFullOdo && accLiters > 0) {
+          const dist = r.odometer - lastFullOdo;
+          metricMap[r.id] = { tankKmL: dist / accLiters, costPerKm: accAmount > 0 ? accAmount / dist : 0 };
+          lastFullOdo = r.odometer;
+          accLiters = 0;
+          accAmount = 0;
+        } else {
+          metricMap[r.id] = { tankKmL: null, costPerKm: null };
+        }
       });
+      const enriched = list.map(r => ({ ...r, ...(metricMap[r.id] || { tankKmL: null, costPerKm: null }) }));
       return { list: enriched, totalAmount, totalLiters, avgKmL };
     }
 
@@ -287,23 +301,24 @@
       }
     }
 
-    async function syncFromCloud() {
+    let lastCloudSyncTs = 0;
+    async function syncFromCloud(silent = false) {
       if (!config.gasUrl) {
-        openSettingsModal();
+        if (!silent) openSettingsModal();
         return;
       }
-      showToast('正在與 Google Sheets 同步...');
+      if (!silent) showToast('正在與 Google Sheets 同步...');
       const res = await gasCall('getAll');
       if (res && res.data && Array.isArray(res.data.vehicles) && res.data.vehicles.length > 0) {
         state = res.data;
+        if (!state.vehicles.some(v => v.id === currentVehicleId)) {
+          currentVehicleId = state.vehicles[0].id;
+        }
+        lastCloudSyncTs = Date.now();
         saveState();
         updateCloudBadge(true);
         renderAll();
-    if (!config.gasUrl) {
-      openSettingsModal();
-      showToast('歡迎使用！請先貼上 GAS 網址與 PIN 碼連線載入資料', 4000);
-    }
-        showToast('已從 Google Sheets 完成同步');
+        if (!silent) showToast('已從 Google Sheets 完成同步');
       }
     }
 
@@ -316,12 +331,12 @@
       }
     }
 
-    async function triggerCalendarSync() {
+    async function triggerCalendarSync(silent = false) {
       if (!config.gasUrl) {
-        showToast('請先在右上角「設定」填入 GAS 網址，即可同步至 Google 日曆');
+        if (!silent) showToast('請先在右上角「設定」填入 GAS 網址，即可同步至 Google 日曆');
         return;
       }
-      showToast('正在同步至 Google 日曆「🚗 愛車提醒」...');
+      if (!silent) showToast('正在同步至 Google 日曆「🚗 愛車提醒」...');
       const res = await gasCall('syncCalendar', { fixedExpenses: state.fixedExpenses, vehicles: state.vehicles });
       if (res) {
         if (res.updatedFixedExpenses) {
@@ -329,7 +344,7 @@
           saveState();
           renderAll();
         }
-        showToast(`日曆同步完成（更新 ${res.syncedCount || 0} 筆提醒）`);
+        if (!silent) showToast(`日曆同步完成（更新 ${res.syncedCount || 0} 筆提醒）`);
       }
     }
 
@@ -717,8 +732,11 @@
                     </div>
                   </div>
                   <div class="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span>單桶油耗：${r.tankKmL ? '<strong class="text-blue-600">' + r.tankKmL.toFixed(2) + ' km/L</strong>' : '—'}${r.costPerKm ? ' · $' + r.costPerKm.toFixed(2) + '/km' : ''}</span>
-                    <button type="button" onclick="deleteFuel('${r.id}')" class="text-slate-400 hover:text-rose-600 text-[11px]">刪除</button>
+                    <span>單桶油耗：${r.fullTank === false ? '<span class="text-amber-600 font-medium">未加滿（併入下次）</span>' : (r.tankKmL ? '<strong class="text-blue-600">' + r.tankKmL.toFixed(2) + ' km/L</strong>' : '—')}${r.costPerKm ? ' · $' + r.costPerKm.toFixed(2) + '/km' : ''}</span>
+                    <div class="flex items-center gap-3">
+                      <button type="button" onclick="openEditFuelModal('${r.id}')" class="text-blue-600 hover:underline text-[11px] font-semibold">編輯</button>
+                      <button type="button" onclick="confirmDelete('確定要刪除這筆加油紀錄嗎？總里程將自動重新校正。', 'deleteFuelConfirmed', '${r.id}')" class="text-slate-400 hover:text-rose-600 text-[11px]">刪除</button>
+                    </div>
                   </div>
                 </div>
               `;
@@ -777,7 +795,7 @@
                       `).join('')}
                       <div class="flex items-center justify-between pt-1 text-xs">
                         <button type="button" onclick="openEditMaintPaidModal('${m.id}')" class="text-blue-600 font-semibold hover:underline">編輯日期/里程/金額</button>
-                        <button type="button" onclick="deleteMaint('${m.id}')" class="text-rose-600 hover:underline">刪除此筆保養</button>
+                        <button type="button" onclick="confirmDelete('確定要刪除這筆保養紀錄嗎？相關耗材進度將自動回溯還原。', 'deleteMaintConfirmed', '${m.id}')" class="text-rose-600 hover:underline">刪除此筆保養</button>
                       </div>
                     </div>
                   ` : ''}
@@ -942,37 +960,42 @@
       `;
     }
 
+    async function syncBillAndCalendar_(b) {
+      saveState();
+      await pushToCloud(true);
+      if (config.gasUrl && (b.syncCalendar || b.calendarEventId)) {
+        triggerCalendarSync(true);
+      }
+    }
+
     function toggleBillPaid(id) {
       const b = state.fixedExpenses.find(x => x.id === id);
       if (!b) return;
       b.paid = !b.paid;
       if (b.paid && !b.paidDate) b.paidDate = todayISO();
       if (!b.paid) b.paidDate = '';
-      saveState();
-      pushToCloud(true);
       renderCurrentTab();
       if (typeof lucide !== 'undefined') lucide.createIcons();
-      showToast(b.paid ? `已標記「${b.title}」為已繳 (${b.paidDate})` : `已改回未繳狀態`);
+      showToast(b.paid ? `已標記「${b.title}」為已繳（已同步雲端與日曆）` : `已改回未繳狀態（已同步雲端與日曆）`);
+      syncBillAndCalendar_(b);
     }
 
     function updateBillPaidDate(id, val) {
       const b = state.fixedExpenses.find(x => x.id === id);
       if (!b) return;
       b.paidDate = val;
-      saveState();
-      pushToCloud(true);
       showToast('已更新繳費日期');
+      syncBillAndCalendar_(b);
     }
 
     function toggleBillCalendar(id) {
       const b = state.fixedExpenses.find(x => x.id === id);
       if (!b) return;
       b.syncCalendar = !b.syncCalendar;
-      saveState();
-      pushToCloud(true);
       renderCurrentTab();
       if (typeof lucide !== 'undefined') lucide.createIcons();
-      showToast(b.syncCalendar ? '已開啟此項 Google 日曆提醒' : '已關閉此項日曆提醒');
+      showToast(b.syncCalendar ? '已開啟此項 Google 日曆提醒（背景同步中）' : '已關閉並移除此項日曆提醒');
+      syncBillAndCalendar_(b);
     }
 
     // =========================================================================
@@ -1283,10 +1306,36 @@
       }
     }
 
+    function recalcVehicleOdometer(vehicleId) {
+      const v = state.vehicles.find(x => x.id === vehicleId);
+      if (!v) return;
+      const fuelMax = state.fuelRecords
+        .filter(r => r.vehicleId === vehicleId)
+        .reduce((mx, r) => Math.max(mx, Number(r.odometer || 0)), 0);
+      const maintMax = state.maintenanceRecords
+        .filter(r => r.vehicleId === vehicleId)
+        .reduce((mx, r) => Math.max(mx, Number(r.odometer || 0)), 0);
+      v.odometer = Math.max(fuelMax, maintMax);
+    }
+
+    function confirmDelete(message, fnName, id) {
+      openModal('刪除確認', `
+        <div class="space-y-4">
+          <p class="text-slate-700 text-sm">${escapeHtml(message)}</p>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm">取消</button>
+            <button type="button" onclick="${fnName}('${id}')" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">確定刪除</button>
+          </div>
+        </div>
+      `);
+    }
+
     function openFuelFormModal(prefill = {}) {
       const v = getVehicle();
-      openModal('新增加油紀錄', `
-        <form id="fuelForm" class="space-y-3" onsubmit="submitFuelForm(event)">
+      const isEdit = Boolean(prefill.id);
+      const fullChecked = prefill.fullTank !== false;
+      openModal(isEdit ? '編輯加油紀錄' : '新增加油紀錄', `
+        <form id="fuelForm" class="space-y-3" onsubmit="submitFuelForm(event, '${prefill.id || ''}')">
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">日期</label>
@@ -1294,21 +1343,21 @@
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">當下里程 (km) *</label>
-              <input name="odometer" type="number" required placeholder="目前 ${v.odometer}" value="${prefill.odometer || ''}" class="w-full px-3 py-2 rounded-lg border border-blue-400 bg-blue-50/40 text-sm font-bold" />
+              <input name="odometer" type="number" required placeholder="目前 ${v.odometer}" value="${prefill.odometer !== undefined && prefill.odometer !== '' ? prefill.odometer : ''}" class="w-full px-3 py-2 rounded-lg border border-blue-400 bg-blue-50/40 text-sm font-bold" />
             </div>
           </div>
           <div class="grid grid-cols-3 gap-2.5">
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">加油金額 *</label>
-              <input id="fAmount" name="amount" type="number" required value="${prefill.amount || ''}" oninput="autoCalcFuelPrice()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <input id="fAmount" name="amount" type="number" required value="${prefill.amount !== undefined ? prefill.amount : ''}" oninput="autoCalcFuelPrice()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">公升數 (L) *</label>
-              <input id="fLiters" name="liters" type="number" step="0.01" required value="${prefill.liters || ''}" oninput="autoCalcFuelPrice()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <input id="fLiters" name="liters" type="number" step="0.01" required value="${prefill.liters !== undefined ? prefill.liters : ''}" oninput="autoCalcFuelPrice()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">單價 (/L)</label>
-              <input id="fUnitPrice" name="unitPrice" type="number" step="0.1" value="${prefill.unitPrice || ''}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <input id="fUnitPrice" name="unitPrice" type="number" step="0.1" value="${prefill.unitPrice !== undefined ? prefill.unitPrice : ''}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-3">
@@ -1323,9 +1372,18 @@
               <input name="invoice" type="text" value="${escapeHtml(prefill.invoice || '')}" placeholder="例：AB12345678" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm uppercase" />
             </div>
           </div>
-          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">儲存並自動更新總里程與耗材</button>
+          <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 pt-1">
+            <input type="checkbox" name="fullTank" ${fullChecked ? 'checked' : ''} class="w-4 h-4 rounded text-blue-600" />
+            本次已加滿（若未加滿請取消勾選，油量將併入下一次加滿合併計算油耗）
+          </label>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm">${isEdit ? '儲存修改並重算里程與油耗' : '儲存並自動更新總里程與耗材'}</button>
         </form>
       `);
+    }
+
+    function openEditFuelModal(id) {
+      const r = state.fuelRecords.find(x => x.id === id);
+      if (r) openFuelFormModal(r);
     }
 
     function autoCalcFuelPrice() {
@@ -1335,39 +1393,59 @@
       if (a > 0 && l > 0 && u) u.value = (a / l).toFixed(1);
     }
 
-    function submitFuelForm(e) {
+    function submitFuelForm(e, editId = '') {
       e.preventDefault();
       const fd = new FormData(e.target);
       const v = getVehicle();
       const odo = Number(fd.get('odometer'));
-      const rec = {
-        id: 'fuel_' + Date.now(),
-        vehicleId: v.id,
-        date: fd.get('date'),
-        odometer: odo,
-        amount: Number(fd.get('amount')),
-        liters: Number(fd.get('liters')),
-        unitPrice: Number(fd.get('unitPrice') || 0),
-        fuelType: fd.get('fuelType'),
-        invoice: String(fd.get('invoice') || '').toUpperCase().trim(),
-        fullTank: true,
-        notes: ''
-      };
-      state.fuelRecords.unshift(rec);
-      if (odo > v.odometer) v.odometer = odo;
+      const fullTank = fd.get('fullTank') === 'on';
+      if (editId) {
+        const rec = state.fuelRecords.find(x => x.id === editId);
+        if (rec) {
+          rec.date = fd.get('date');
+          rec.odometer = odo;
+          rec.amount = Number(fd.get('amount'));
+          rec.liters = Number(fd.get('liters'));
+          rec.unitPrice = Number(fd.get('unitPrice') || 0);
+          rec.fuelType = fd.get('fuelType');
+          rec.invoice = String(fd.get('invoice') || '').toUpperCase().trim();
+          rec.fullTank = fullTank;
+        }
+        recalcVehicleOdometer(v.id);
+      } else {
+        const rec = {
+          id: 'fuel_' + Date.now(),
+          vehicleId: v.id,
+          date: fd.get('date'),
+          odometer: odo,
+          amount: Number(fd.get('amount')),
+          liters: Number(fd.get('liters')),
+          unitPrice: Number(fd.get('unitPrice') || 0),
+          fuelType: fd.get('fuelType'),
+          invoice: String(fd.get('invoice') || '').toUpperCase().trim(),
+          fullTank,
+          notes: ''
+        };
+        state.fuelRecords.unshift(rec);
+        if (odo > v.odometer) v.odometer = odo;
+      }
       saveState();
       pushToCloud(true);
       closeModal();
       renderAll();
-      showToast('已儲存加油紀錄，總里程與耗材進度已連動更新！');
+      showToast(editId ? '已更新加油紀錄並重新校正總里程！' : '已儲存加油紀錄，總里程與耗材進度已連動更新！');
     }
 
-    function deleteFuel(id) {
+    function deleteFuelConfirmed(id) {
+      const target = state.fuelRecords.find(r => r.id === id);
+      if (!target) return;
       state.fuelRecords = state.fuelRecords.filter(r => r.id !== id);
+      recalcVehicleOdometer(target.vehicleId);
       saveState();
       pushToCloud(true);
+      closeModal();
       renderAll();
-      showToast('已刪除該筆加油紀錄');
+      showToast('已刪除加油紀錄並自動校正儀表板總里程');
     }
 
     // =========================================================================
@@ -1727,13 +1805,15 @@
       showToast('已更新保養紀錄並連動重算耗材進度！');
     }
 
-    function deleteMaint(id) {
+    function deleteMaintConfirmed(id) {
       const target = state.maintenanceRecords.find(r => r.id === id);
       if (!target) return;
       state.maintenanceRecords = state.maintenanceRecords.filter(r => r.id !== id);
       const recalcCount = recalcAffectedConsumables(target.vehicleId, target.date, target.odometer, target);
+      recalcVehicleOdometer(target.vehicleId);
       saveState();
       pushToCloud(true);
+      closeModal();
       renderAll();
       showToast(recalcCount > 0 ? `已刪除保養紀錄，並自動還原 ${recalcCount} 項耗材進度條！` : '已刪除保養紀錄');
     }
@@ -1790,7 +1870,7 @@
           </div>
           <div class="flex gap-2">
             <button type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">儲存</button>
-            <button type="button" onclick="deleteBill('${id}')" class="px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm">刪除</button>
+            <button type="button" onclick="confirmDelete('確定要刪除這筆稅費／提醒項目嗎？', 'deleteBillConfirmed', '${id}')" class="px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm">刪除</button>
           </div>
         </form>
       `);
@@ -1812,7 +1892,7 @@
       showToast('已儲存費用項目');
     }
 
-    function deleteBill(id) {
+    function deleteBillConfirmed(id) {
       state.fixedExpenses = state.fixedExpenses.filter(x => x.id !== id);
       saveState();
       pushToCloud(true);
@@ -1979,16 +2059,44 @@
     function generateParkingBillFromPlan(planId) {
       const p = state.parkingPlans.find(x => x.id === planId);
       if (!p) return;
-      const now = new Date();
-      let y = now.getFullYear();
-      let m = p.cycle === 'yearly' ? p.dueMonth : (now.getMonth() + 2);
-      if (m > 12) { m = 1; y += 1; }
-      if (p.cycle === 'yearly' && (now.getMonth() + 1) > p.dueMonth) y += 1;
+      const existing = state.fixedExpenses
+        .filter(b => b.vehicleId === p.vehicleId && b.category === '停車費' && b.dueDate)
+        .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+
+      let y, m;
+      if (existing.length > 0) {
+        const latest = existing[0].dueDate;
+        const ly = parseInt(latest.slice(0, 4), 10);
+        const lm = parseInt(latest.slice(5, 7), 10);
+        if (p.cycle === 'yearly') {
+          y = ly + 1;
+          m = p.dueMonth || lm;
+        } else {
+          m = lm + 1;
+          y = ly;
+          if (m > 12) { m = 1; y += 1; }
+        }
+      } else {
+        const now = new Date();
+        y = now.getFullYear();
+        m = p.cycle === 'yearly' ? (p.dueMonth || 7) : (now.getMonth() + 2);
+        if (m > 12) { m = 1; y += 1; }
+        if (p.cycle === 'yearly' && (now.getMonth() + 1) > m) y += 1;
+      }
+
+      const lastDayOfMonth = new Date(y, m, 0).getDate();
+      const day = Math.min(p.dueDay || 31, lastDayOfMonth);
       const mm = String(m).padStart(2, '0');
-      const dd = String(Math.min(28, p.dueDay)).padStart(2, '0');
-      const dueDate = `${y}-${mm}-${p.dueDay === 31 && [1,3,5,7,8,10,12].includes(m) ? '31' : dd}`;
+      const dd = String(day).padStart(2, '0');
+      const dueDate = `${y}-${mm}-${dd}`;
+
+      if (existing.some(b => b.dueDate === dueDate)) {
+        showToast(`${dueDate} 的停車費帳單已存在，未重複建立`);
+        return;
+      }
+
       const amt = p.cycle === 'yearly' ? p.yearlyRate : p.monthlyRate;
-      state.fixedExpenses.push({
+      const newBill = {
         id: 'fix_park_' + Date.now(),
         vehicleId: p.vehicleId,
         category: '停車費',
@@ -2001,11 +2109,11 @@
         syncCalendar: p.syncCalendar,
         calendarEventId: '',
         notes: p.notes
-      });
-      saveState();
-      pushToCloud(true);
+      };
+      state.fixedExpenses.push(newBill);
       renderAll();
       showToast(`已產生下期停車費帳單 (${dueDate} · $${fmtNum(amt)})`);
+      syncBillAndCalendar_(newBill);
     }
 
     function openConsumableModal() {
@@ -2176,7 +2284,7 @@
           </div>
           <div class="flex gap-2">
             <button type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">儲存設定</button>
-            <button type="button" onclick="deleteConsumable('${id}')" class="px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm">刪除</button>
+            <button type="button" onclick="confirmDelete('確定要刪除這項耗材追蹤嗎？', 'deleteConsumableConfirmed', '${id}')" class="px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm">刪除</button>
           </div>
         </form>
       `);
@@ -2199,7 +2307,7 @@
       showToast('已更新耗材設定');
     }
 
-    function deleteConsumable(id) {
+    function deleteConsumableConfirmed(id) {
       state.consumables = state.consumables.filter(x => x.id !== id);
       saveState();
       pushToCloud(true);
@@ -2341,6 +2449,18 @@
     });
 
     renderAll();
+
+    // Auto background cloud sync on startup & returning to foreground (prevents cross-device overwrite)
+    if (config.gasUrl && config.pin) {
+      syncFromCloud(true);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && config.gasUrl && config.pin) {
+        if (Date.now() - lastCloudSyncTs > 30000) {
+          syncFromCloud(true);
+        }
+      }
+    });
   </script>
 </body>
 </html>
